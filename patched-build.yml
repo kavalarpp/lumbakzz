@@ -1,0 +1,137 @@
+# Builds lumbak with the custom patch (language sign, tray drag, faster animations,
+# Islands-like Win10 glass, network widget fix, disk usage in default widgets).
+#
+# Put this workflow and lumbak-all.patch in a branch named "patched" in your fork of
+# Joansitoh/lumbak (see README). It checks out the exact upstream commit the patch was
+# made against, applies the patch, builds on windows-latest, uploads the setup .exe as
+# an artifact and publishes it as a GitHub release. Also runnable by hand: Actions tab
+# -> "Build patched lumbak" -> Run workflow.
+name: Build patched lumbak
+
+on:
+  push:
+    branches: [patched]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Check out the fork (workflow and patch)
+        uses: actions/checkout@v5
+        with:
+          path: fork
+
+      - name: Check out upstream lumbak at the patched commit
+        uses: actions/checkout@v5
+        with:
+          repository: Joansitoh/lumbak
+          ref: f6fa09b7dd60b8aabd251a78ffca4a97be5d53b2
+          path: src
+          fetch-depth: 1
+
+      - name: Apply the patch
+        shell: bash
+        working-directory: src
+        run: |
+          git apply --check "$GITHUB_WORKSPACE/fork/.github/lumbak-all.patch"
+          git apply "$GITHUB_WORKSPACE/fork/.github/lumbak-all.patch"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src
+
+      - name: Version
+        id: version
+        shell: bash
+        working-directory: src
+        run: |
+          v=$(sed -n 's/^version = "\([0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p' Cargo.toml | head -1)
+          [ -n "$v" ] || { echo "no version in Cargo.toml"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "LUMBAK_VERSION=$v-patched.${{ github.run_number }}" >> "$GITHUB_ENV"
+          echo "Patched version $v-patched.${{ github.run_number }}"
+
+      - name: Build lumbak
+        working-directory: src
+        run: cargo build --release -p lumbak
+
+      - name: Name it as a setup file
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp "src/target/release/lumbak.exe" "dist/lumbak_${{ steps.version.outputs.version }}-patched.${{ github.run_number }}_x64-setup.exe"
+          sha256sum dist/*-setup.exe | tee dist/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lumbak-patched-${{ github.run_number }}
+          path: dist
+          if-no-files-found: error
+
+  # Same fix, checked by the project's own test suite before anything is published.
+  test:
+    runs-on: windows-latest
+    steps:
+      - name: Check out the fork (workflow and patch)
+        uses: actions/checkout@v5
+        with:
+          path: fork
+
+      - name: Check out upstream lumbak at the patched commit
+        uses: actions/checkout@v5
+        with:
+          repository: Joansitoh/lumbak
+          ref: f6fa09b7dd60b8aabd251a78ffca4a97be5d53b2
+          path: src
+          fetch-depth: 1
+
+      - name: Apply the patch
+        shell: bash
+        working-directory: src
+        run: git apply "$GITHUB_WORKSPACE/fork/.github/lumbak-all.patch"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src
+
+      - name: Run tests
+        working-directory: src
+        run: cargo test --workspace --no-fail-fast
+
+  release:
+    needs: [build, test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: lumbak-patched-${{ github.run_number }}
+          path: dist
+
+      - name: Publish GitHub release
+        continue-on-error: true # needs "Read and write permissions" in the fork's Actions settings
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: patched-v${{ needs.build.outputs.version }}-${{ github.run_number }}
+          name: lumbak ${{ needs.build.outputs.version }}-patched.${{ github.run_number }}
+          body: |
+            Patched lumbak build from run ${{ github.run_number }}.
+
+            Upstream base: Joansitoh/lumbak @ f6fa09b7dd60b8aabd251a78ffca4a97be5d53b2
+            Patch: language sign in the Windows 10 taskbar, tray icon drag, faster animations,
+            Islands-like Windows 10 glass, network widget fix, disk usage in the default widgets.
+
+            Unsigned, like upstream: on first run Windows SmartScreen may say "Windows protected
+            your PC" - click More info, then Run anyway.
+          files: dist/*
+          prerelease: false
+          make_latest: true

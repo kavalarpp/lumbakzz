@@ -1,239 +1,68 @@
-<div align="center">
+# Build patched lumbak automatically with GitHub Actions
 
-<img src="docs/media/banner.gif" alt="The lumbak mark, a white bar with two eyes, melts into a taskbar of glass pills; a message opens from one of them to be answered, and everything runs back together into the mark" width="100%">
+This bundle adds a workflow that applies the custom patch to upstream lumbak and builds
+`lumbak_<version>-patched.<run>_x64-setup.exe` on a Windows runner.
 
-**Your taskbar, Start menu, tray and notifications, rebuilt: small, fast and yours to change.**
+Files:
+- `.github/workflows/patched-build.yml` - the workflow
+- `.github/lumbak-all.patch` - all custom changes (base: Joansitoh/lumbak @ f6fa09b)
 
-<a href="https://github.com/Joansitoh/lumbak/releases/latest"><img src="docs/media/button-download.svg" alt="Download for Windows" height="48"></a>&nbsp;&nbsp;
-<a href="https://buymeacoffee.com/joancabrera"><img src="docs/media/button-coffee.svg" alt="Buy me a coffee" height="48"></a>
+## 1. Fork and enable Actions
 
-[![Latest release](https://img.shields.io/github/v/release/Joansitoh/lumbak?include_prereleases&label=release&color=0078D4)](https://github.com/Joansitoh/lumbak/releases)
-[![Build](https://github.com/Joansitoh/lumbak/actions/workflows/build.yml/badge.svg)](https://github.com/Joansitoh/lumbak/actions/workflows/build.yml)
-[![Downloads](https://img.shields.io/github/downloads/Joansitoh/lumbak/total?color=2ea44f)](https://github.com/Joansitoh/lumbak/releases)
-![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Listed on Rustyard](https://rustyard.store/badge.svg)](https://rustyard.store/apps/lumbak/)
+1. Fork https://github.com/Joansitoh/lumbak on GitHub (keep the fork's `main` untouched).
+2. Open the fork's **Actions** tab. If GitHub asks, click **"I understand my workflows, go ahead and enable them"**.
+3. Optional, for the Release step: **Settings -> Actions -> General -> Workflow permissions ->
+   Read and write permissions -> Save**. The setup file is uploaded as a run artifact even without this;
+   with it, a GitHub Release is also created.
 
-[**Install**](#install) · [What it does](#what-it-does) · [FAQ](#faq) · [Security and privacy](#security-and-privacy) · [Build from source](#build-from-source) · [Roadmap](ROADMAP.md)
+## 2. Put the files on a branch named `patched`
 
-</div>
+The workflow only runs on a branch called `patched` (or when started by hand), so the fork's
+original `Build` workflow on `main` is never triggered.
 
-## Install
+### With Git Bash (recommended)
 
-Open **PowerShell** and paste:
-
-```powershell
-irm https://raw.githubusercontent.com/Joansitoh/lumbak/main/install.ps1 | iex
-```
-
-lumbak installs for your user, with no admin rights, starts, and opens with Windows. Right-click the
-bar → **Settings** to make it yours. When there is a new version it tells you, and installs it if you
-say so. The same command updates, repairs or uninstalls it.
-
-<details>
-<summary>What the command does, and its options</summary>
-
-<br>
-
-It downloads the newest release from this repository's
-[Releases](https://github.com/Joansitoh/lumbak/releases) only, checks the installer against the
-SHA-256 GitHub lists for it, and runs it silently. If lumbak is already installed it offers to
-update, reinstall or uninstall it instead. Read it first if you like: [`install.ps1`](install.ps1).
-
-| Before running it | |
-| --- | --- |
-| `$env:LUMBAK_STABLE = 1` | The newest stable release instead of the newest nightly |
-| `$env:LUMBAK_YES = 1` | No questions: install or update with the defaults |
-
-Every change to `main` is published as a nightly (a *Pre-release*, like `2.1.0-nightly.520`); stable
-releases (`2.1.0`) are the tested ones.
-
-</details>
-
-<details>
-<summary>Install by hand</summary>
-
-<br>
-
-1. Download `lumbak_<version>_x64-setup.exe` from [Releases](https://github.com/Joansitoh/lumbak/releases).
-2. Run it: the file is lumbak itself, and it offers to install. It isn't code-signed yet: on the SmartScreen warning, *More info → Run anyway*
-   ([why](#windows-warns-me-or-defender-removes-it)).
-
-</details>
-
-## What it does
-
-### A taskbar you arrange
-
-Give your icons one color, or each its own. Drop one app on another to make a folder, drag the apps and
-the pills to where you want them, and pull a window out of its preview. Calls are there too, to answer and mute.
-
-<img src="docs/media/taskbar.webp" alt="Moving: the taskbar's icons turn to one color and then each to its own, an app is dropped on another and becomes a folder, icons and the clock are dragged to new places, a window is pulled out of its preview, and a call is answered" width="100%">
-
-### One pill for what matters now
-
-What's playing, big when you want it, with the lyrics line by line. Pin the player to the screen and
-it stays wherever you put it.
-
-<img src="docs/media/pill.webp" alt="The player open from the taskbar's main pill, with the cover of a song, and beside it the same player with the lyrics, the line being sung in white" width="100%">
-
-Your notifications come out of it too. Answer right there, and it is a pill again. **Win + N** opens it.
-
-<img src="docs/media/notification.webp" alt="A message grown out of the main pill as a card, with a box to type a reply, beside the rest of the taskbar" width="100%">
-
-### Quick settings with room for your day
-
-Sound, network, Bluetooth, power, brightness and the switches you choose, in the order you choose.
-**Win + A** opens them; the pencil adds, removes and moves the buttons, and ten themes change how they look.
-
-<img src="docs/media/quick-settings.webp" alt="Moving: the quick settings being edited, with a calculator, notes and a calendar added, and then their themes, one after another" width="100%">
-
-Inside there are notes, your mail, a calculator and a calendar. Write “Dentist tomorrow 15:00” and it
-goes to its day, with a reminder if you want one.
-
-<img src="docs/media/calendar.webp" alt="The calendar in the quick settings: the month, what there is tomorrow and a to-do list, with a line to write in" width="100%">
-
-### A Start menu you build
-
-It finds your apps, settings, files and folders as you type. Build it with blocks: your pins, music, the
-calendar, a to-do list and more. Or use the one of each Windows look.
-
-<img src="docs/media/start.webp" alt="Moving: a search in the Start menu, with what can be done with the result beside it, and then the menu being built, with the player dragged to the top and a to-do list added" width="100%">
-
-### Four kinds of Alt + Tab
-
-A carousel, live pictures, icons or a list. Type to find a window; Delete or its X closes it.
-
-<img src="docs/media/alt-tab.webp" alt="Moving: the four kinds of Alt + Tab, a carousel in depth, rows of windows, icons and a list, and a window found by typing its name" width="100%">
-
-### The look you like
-
-Islands and Base are lumbak's own. Windows 10, 8.1 and 7 come with their own Start menu, tray and panels.
-Your color, your accent, your corners, and glass or **liquid glass**: its edges bend what is behind,
-split its colors and glow with them.
-
-<img src="docs/media/looks.webp" alt="The five looks of the taskbar, one under another: Islands, Base, Windows 10, Windows 8.1 and Windows 7" width="100%">
-
-### And the rest
-
-- **Apps**: live previews with each window's volume, and your own icons. Drag something onto the bar to
-  pin it.
-- **Widgets**: system load, AI usage, calls, and your peripherals' battery.
-- **Lumbi** (alpha): tell your PC what to do, in writing or out loud. Off until you turn it on.
-- **Languages**: English and Spanish built in; [more of them](docs/LANGUAGES.md) are a text file.
-
-Some designs, widgets and options of lumbak 0.5 are not in this version yet.
-
-## Light on your PC
-
-One file, drawn by Windows' own compositor, with no UI toolkit and nothing to install beside it.
-
-| The program | Private memory | Processor, nothing moving |
-| :---: | :---: | :---: |
-| 6 MB | ~14 MB | ~0 % |
-
-<sub>Measured on the maintainer's PC, one monitor. [`scripts/budget.ps1`](scripts/budget.ps1) checks that they stay low.</sub>
-
-## FAQ
-
-<details>
-<summary><b>Does it change Windows?</b></summary>
-
-<br>
-
-No system files are touched. lumbak hides the taskbar while it runs and brings it back when it
-quits; full-screen games and videos hide the bar. With lumbak's banners on, it turns off Windows'
-own banners per app (notifications still reach the notification center) and turns them back on
-when you go back. Starting with Windows adds a scheduled task for your user; uninstalling
-removes it.
-
-</details>
-
-<details>
-<summary><b>My taskbar didn't come back</b></summary>
-
-<br>
-
-If lumbak was killed, run:
-
-```
-%LOCALAPPDATA%\Programs\lumbak\lumbak.exe --restore
-```
-
-</details>
-
-<details id="windows-warns-me-or-defender-removes-it">
-<summary><b>Windows warns me, or Defender removes it</b></summary>
-
-<br>
-
-lumbak isn't code-signed yet (see [Code signing](#code-signing)), so Windows doesn't know the
-publisher. SmartScreen: *More info → Run anyway*. Microsoft Defender may quarantine `lumbak.exe`
-as `Trojan:Win32/Bearfoos.A!ml`: a false positive (`!ml` is a machine-learning guess about an
-unsigned program that starts with Windows and listens for the Win key). Restore it in *Windows
-Security → Virus & threat protection → Protection history*,
-[report it to Microsoft](https://www.microsoft.com/en-us/wdsi/filesubmission), or
-[build it yourself](#build-from-source).
-
-</details>
-
-<details>
-<summary><b>How do I uninstall it?</b></summary>
-
-<br>
-
-*Settings → Apps → Installed apps → lumbak → Uninstall*, or run the install command again and
-choose *Uninstall*. Your taskbar comes back; your settings stay in `%LOCALAPPDATA%\lumbak` in case
-you return, unless you tick the box to delete them.
-
-</details>
-
-## Security and privacy
-
-**No accounts, no telemetry.** This is everything lumbak connects to:
-
-| | When, and what for |
-| --- | --- |
-| **GitHub** | Updates |
-| **Your AI providers** | The AI usage widget, with the sign-ins their apps keep on your PC, or keys kept in Windows' Credential Manager |
-| **Your mail server** | If you add a mailbox. It only reads, and the password stays in the Credential Manager |
-| **The AI you choose for Lumbi** | If you choose one |
-| **[LRCLIB](https://lrclib.net)** | Only while you look at a song's lyrics. It is sent the song's title, artist and length |
-
-Logitech G HUB and your devices are read on your own PC, never online.
-
-**Built in the open.** Every release is built from this repository by
-[GitHub Actions](.github/workflows/build.yml), never on a personal machine.
-
-### Code signing
-
-Free code signing provided by [SignPath.io](https://signpath.io), certificate by
-[SignPath Foundation](https://signpath.org), once the project is approved; until then releases
-are unsigned. Author, reviewer and approver: [Joansitoh](https://github.com/Joansitoh).
-
-## Build from source
-
-You need Windows 10 or 11 (x64) and [Rust](https://rustup.rs) (MSVC). Nothing else.
-
-```sh
-git clone https://github.com/Joansitoh/lumbak.git
+```bash
+git clone https://github.com/<YOUR-GITHUB-USER>/lumbak.git
 cd lumbak
-cargo run -p lumbak -- --trial      # the bar, beside your taskbar, touching nothing
-cargo test --workspace              # tests
-cargo build --release -p lumbak     # target/release/lumbak.exe: the program and its own installer
+git checkout -b patched
+unzip /path/to/lumbak-github-actions.zip     # extracts .github/... and README.md into this folder
+git add .github README.md
+git commit -m "Build patched lumbak with GitHub Actions"
+git push -u origin patched
 ```
 
-| Folder | |
-| --- | --- |
-| [`app`](app) | `lumbak.exe`: the bar, its panels, Start menus, Alt + Tab and Settings |
-| [`crates/compose`](crates/compose) | Drawing and motion on Windows' compositor |
-| [`crates/core`](crates/core) | What is decided, with no Windows in it: settings, layout, keys, updates |
-| [`crates/platform`](crates/platform) | What is asked of Windows: windows, tray, notifications, sound, devices |
+Pushing starts the workflow automatically.
 
-How it fits together: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). How it installs and updates:
-[docs/INSTALL.md](docs/INSTALL.md), [docs/UPDATES.md](docs/UPDATES.md). What's next:
-[ROADMAP.md](ROADMAP.md). Want to help? Read [CONTRIBUTING.md](CONTRIBUTING.md).
+### Or entirely in the GitHub web UI
 
-## License
+1. In your fork, open the branch dropdown (`main`) -> **View all branches** -> **New a branch**,
+   name it `patched` (source: `main`), create it.
+2. **Add file -> Create new file**, type the name `.github/lumbak-all.patch`, paste the contents
+   of `lumbak-all.patch`, click **Commit changes** (to the `patched` branch).
+3. **Add file -> Create new file**, type the name `.github/workflows/patched-build.yml`, paste
+   the contents of `patched-build.yml`, click **Commit changes** (to the `patched` branch).
+   The workflow starts with this second commit.
 
-[MIT](LICENSE) © Joansitoh and lumbak contributors. [Third-party notices](THIRD-PARTY.md).
+## 3. Download the setup file
+
+Open the fork's **Actions** tab -> **Build patched lumbak** -> newest run:
+
+- **Artifacts** section: download `lumbak-patched-<run>` (contains the setup `.exe` and `SHA256SUMS.txt`).
+- If Release publishing is enabled: the fork's **Releases** page has tag `patched-v<version>-<run>`.
+- If the `test` job fails, the artifact of the `build` job is still there; only the Release waits for tests.
+
+On Windows, run `lumbak_<version>-patched.<run>_x64-setup.exe`. It is unsigned like upstream builds,
+so SmartScreen may show a warning: **More info -> Run anyway**. The program installs itself for your user.
+
+## Rebuild later
+
+Actions tab -> **Build patched lumbak** -> **Run workflow** (branch `patched`).
+To change the patch, edit `.github/lumbak-all.patch` and commit to `patched` again.
+
+## Notes
+
+- The workflow pins upstream lumbak to commit `f6fa09b7dd60b8aabd251a78ffca4a97be5d53b2`, the commit the
+  patch was tested against, so it stays reproducible even when upstream changes.
+- Do not merge `patched` into `main`; on `main` the fork's original `Build` workflow would publish
+  unpatched builds.
