@@ -65,10 +65,28 @@ index 0f15d8b..ed84195 100644
  
  /// What Windows shows of the file in its Properties and in Task Manager: whose it is, what it is and its version.
 diff --git a/app/src/bar.rs b/app/src/bar.rs
-index ec3a383..c77948b 100644
+index ec3a383..a4bf627 100644
 --- a/app/src/bar.rs
 +++ b/app/src/bar.rs
-@@ -294,6 +294,8 @@ pub enum Hit {
+@@ -135,6 +135,8 @@ const FACE: (f32, f32, f32) = (26.0, 9.0, 10.0);
+ const HEIGHT: f32 = 36.0;
+ /// What one app takes of the pill, and the icon in it.
+ const SLOT: f32 = 40.0;
++/// What the System Tools button beside Start takes of the apps' pill, in logical px.
++pub(super) const TOOLS: f32 = 30.0;
+ const ICON: f32 = 22.0;
+ const PAD: f32 = 4.0;
+ const GAP: f32 = 8.0;
+@@ -272,6 +274,8 @@ pub enum Hit {
+     Peek(usize),
+     /// The Start menu's tile; and something in the menu, or nothing in particular.
+     Start,
++    /// The small button beside Start (and the tile): the System Tools folder's shortcuts, Device Manager and Run.
++    Tools,
+     Found(Option<Pick>),
+     App(usize),
+     /// An app of the open folder, by its place; its name, at its head; and the folder where there is nothing.
+@@ -294,6 +298,8 @@ pub enum Hit {
      /// In one of Windows 10's flyouts, where there is nothing.
      Flyout,
      Clock,
@@ -77,6 +95,94 @@ index ec3a383..c77948b 100644
  }
  
  /// What is over the thing the pointer rests on: what it is in words (an app's name, the day over
+@@ -398,6 +404,8 @@ pub struct Bar {
+     flags: [Surface; 2],
+     /// The user's own picture for it, once read.
+     start_own: Option<Icon>,
++    /// The System Tools button beside Start: its glyph, painted once.
++    tools: Surface,
+     /// When one last came through the other.
+     signed: Option<std::time::Instant>,
+     /// One per app, in their order.
+@@ -508,6 +516,7 @@ impl Bar {
+         };
+         let (light, held) = (light()?, light()?);
+         let flags = [Surface::new(painter, 1, 1)?, Surface::new(painter, 1, 1)?];
++        let tools = Surface::new(painter, 1, 1)?;
+ 
+         let nowhere = Shape { x: 0.0, y: 0.0, w: 1.0, h: 1.0, r: 0.0 };
+         // On one bar only the ground is glass: these are boxes on it.
+@@ -533,7 +542,7 @@ impl Bar {
+         let loud = loud::Loud::new(painter, &face, scale, px(high), edge, accent::LIVE)?;
+         let asked = resume::Asked::new(painter, scale, px(high))?;
+         let (title, big) = (written(px(19.0), 600, WHITE)?, written(px(30.0), 600, WHITE)?);
+-        let mut bar = Bar { chosen: Default::default(), zones: None, peek: None, gaze: None, flying: None, menu: None, start: None, ten: None, eight: None, seven: None, drops: None, screen, pill, faces, said: None, music, loud, asked, stale: false, tint: accent::now(), home, dates, quick, open: None, draft: None, notice: None, pointer: None, spots: Vec::new(), title, dim, big, apps, status, clock, widgets, button: None, page: 0, pages: 1, light, held, holds: None, flags, start_own: None, signed: None, tiles: Vec::new(), shown: Vec::new(), marks: Vec::new(), worn: Vec::new(), waits: false, folding: Default::default(), signs, tray, system: String::new(), glyph, time, face, letter, hot: None, begun: Vec::new(), look: Look::Glass, lent: false, docked: false, pressed: None, lift, player: None, afloat: None, away: away::Away::default(), pens, flat, base, boards: Default::default(), risen: Default::default(), hand: None, grips: Vec::new(), fit: Default::default(), slide, wish: 0.0, front: None, veiled: false, framed: None, plain: false, untold: false, kept: false, talk: Default::default(), lumbi: None, news, joint: joined::Joint::new(painter)?, gone: Vec::new(), guest: None };
++        let mut bar = Bar { chosen: Default::default(), zones: None, peek: None, gaze: None, flying: None, menu: None, start: None, ten: None, eight: None, seven: None, drops: None, screen, pill, faces, said: None, music, loud, asked, stale: false, tint: accent::now(), home, dates, quick, open: None, draft: None, notice: None, pointer: None, spots: Vec::new(), title, dim, big, apps, status, clock, widgets, button: None, page: 0, pages: 1, light, held, holds: None, flags, start_own: None, tools, signed: None, tiles: Vec::new(), shown: Vec::new(), marks: Vec::new(), worn: Vec::new(), waits: false, folding: Default::default(), signs, tray, system: String::new(), glyph, time, face, letter, hot: None, begun: Vec::new(), look: Look::Glass, lent: false, docked: false, pressed: None, lift, player: None, afloat: None, away: away::Away::default(), pens, flat, base, boards: Default::default(), risen: Default::default(), hand: None, grips: Vec::new(), fit: Default::default(), slide, wish: 0.0, front: None, veiled: false, framed: None, plain: false, untold: false, kept: false, talk: Default::default(), lumbi: None, news, joint: joined::Joint::new(painter)?, gone: Vec::new(), guest: None };
+         // Made where they belong but under the edge of the screen: they come up from there.
+         let below = |at: Shape| bar.screen.turn(Shape { y: bar.screen.deep() + px(8.0), ..bar.screen.lay(at) });
+         // (A widget with nothing to tell yet waits there already; on a flat bar, in its place.)
+@@ -582,6 +591,18 @@ impl Bar {
+             // (As the options the bar has until it is told the user's: `set` goes from there.)
+             bar.paint_flag()?;
+             bar.flags[0].visual().SetOpacity(if bar.start_in_pill() { 0.0 } else { 1.0 })?;
++            // (The System Tools button: it goes where `start_set` slides it, after the tile if there is one.)
++            let sign = "\u{E90F}"; // (Repair: a wrench, as Windows' own System Tools folder has it.)
++            let (w, h) = edge.pair((px(TOOLS), px(high)));
++            bar.tools.resize(w as u32, h as u32)?;
++            let writes = bar.glyph.tinted(Color { A: 210, ..WHITE });
++            let (tx, ty) = edge.pair((px(PAD), 0.0));
++            bar.tools.place(tx, ty)?;
++            bar.tools.paint(|dc| {
++                let (gw, gh) = writes.measure(sign)?;
++                writes.draw(dc, sign, ((w - gw) / 2.0).round(), ((h - gh) / 2.0).round(), f32::MAX)
++            })?;
++            bar.apps.hold(bar.tools.visual())?;
+         }
+         // (It stays on the row while its pill grows into its panel. A flat bar's goes where `tell_flat` says.)
+         if is_flat {
+@@ -952,6 +973,7 @@ impl Bar {
+             Hit::App(n) => apps + self.tile_at(n) + self.px(SLOT) / 2.0,
+             Hit::Inside(n) => half(self.folder_cell(n).unwrap_or(row[2])),
+             Hit::Start => apps + self.px(PAD + SLOT * 0.5),
++            Hit::Tools => apps + self.px(self.tools_at() + TOOLS * 0.5),
+             Hit::Tray(n) => half(self.tray_cell(n)),
+             Hit::Arrow => tray + self.px(CELL) / 2.0,
+             Hit::System => tray + self.signs_width() - self.system_width() / 2.0,
+@@ -1542,12 +1564,19 @@ impl Bar {
+         if within(status) {
+             return Some(self.hit_tray((along - self.run(status).0, 0.0)).unwrap_or(Hit::System));
+         }
+-        // (The pill's end is the tile's too; with no tile, the first app's.)
+-        let i = ((along - self.run(apps).0 - self.px(self.first())) / self.step()).floor();
+-        if within(apps) && i < 0.0 && !self.start_in_pill() {
+-            return Some(Hit::Start);
++        // (From the pill's side: the tile where there is one, then the tools' button, then the apps.)
++        if within(apps) {
++            let into = along - self.run(apps).0;
++            if !self.start_in_pill() && into < self.px(PAD + SLOT) {
++                return Some(Hit::Start);
++            }
++            if into < self.px(self.first()) {
++                return Some(Hit::Tools);
++            }
++            let i = ((into - self.px(self.first())) / self.step()).floor();
++            return (i >= 0.0 && (i as usize) < self.shown.len()).then_some(Hit::App(i as usize));
+         }
+-        (within(apps) && (i as usize) < self.shown.len()).then_some(Hit::App(i as usize))
++        None
+     }
+ 
+     /// The window's card there, among the live pictures that are out.
+@@ -1660,7 +1689,8 @@ impl Bar {
+     }
+ 
+     fn light_at(&self, tile: usize) -> f32 {
+-        tile.checked_sub(1).map_or(self.px(self.first() - SLOT), |n| self.tile_at(n)) + self.px(2.0)
++        // (The Start menu's tile is at the pill's side; the apps follow the tools' button.)
++        tile.checked_sub(1).map_or(self.px(PAD), |n| self.tile_at(n)) + self.px(2.0)
+     }
+ 
+     /// The light goes under that tile (0 is the Start menu's, and the apps' follow), or out.
 diff --git a/app/src/bar/aero.rs b/app/src/bar/aero.rs
 index 882ec0d..88ce380 100644
 --- a/app/src/bar/aero.rs
@@ -93,10 +199,72 @@ index 882ec0d..88ce380 100644
  /// The frame of an open app: whiter at its top left corner.
  const OPEN: Coat = Coat {
 diff --git a/app/src/bar/drawer.rs b/app/src/bar/drawer.rs
-index f52f70b..8eb15fd 100644
+index f52f70b..469202a 100644
 --- a/app/src/bar/drawer.rs
 +++ b/app/src/bar/drawer.rs
-@@ -215,7 +215,7 @@ impl Tray {
+@@ -1,6 +1,7 @@
+ //! The tray's icons: on the status pill, before the system's signs, those the user has there; behind an
+-//! arrow at their left the ones kept away, in a drawer: a glass that grows out of the arrow with them in
+-//! rows, and goes back into it. An icon is dragged from one to the other, or to another place in its own.
++//! arrow the ones kept away, in a drawer: a glass that grows out of the arrow with them in rows, and goes
++//! back into it. The arrow is a place among the bar's own: icons may be left of it and right of it. An icon is
++//! dragged from one to the other, or to another place in its own.
+ //!
+ //! Each icon is a surface painted once, when it comes or its picture changes. The one in the user's hand is
+ //! moved by the compositor to where the pointer is, and the others slide to make room: a drag paints nothing.
+@@ -87,6 +88,8 @@ pub struct Stowed {
+     pub key: String,
+     pub away: bool,
+     pub before: Option<String>,
++    /// How many of the bar's icons are before the arrow from now on, this one counted.
++    pub split: usize,
+ }
+ 
+ pub(super) struct Tray {
+@@ -96,6 +99,8 @@ pub(super) struct Tray {
+     arrow: Surface,
+     /// Whether the arrow is there.
+     out: bool,
++    /// How many of those on the bar go before the arrow (`lumbak_core::drawer::State::tray_arrow`).
++    split: usize,
+     /// The arrow and the icons, and the system's signs: each at its end of the pill while that changes width.
+     left: Pin,
+     right: Pin,
+@@ -135,7 +140,7 @@ impl Tray {
+         let all = edge.pair((px(cell), px(high)));
+         let (left, right) = (Pin::new(painter, all)?, Pin::new(painter, all)?);
+         left.visual().Children()?.InsertAtTop(arrow.visual())?;
+-        Ok(Tray { signs: Default::default(), cells: Vec::new(), arrow, out: false, left, right, drawer: None, held: None, landing: None })
++        Ok(Tray { signs: Default::default(), cells: Vec::new(), arrow, out: false, split: 0, left, right, drawer: None, held: None, landing: None })
+     }
+ 
+     /// Stand in the status pill, with the system's signs.
+@@ -197,6 +202,24 @@ impl Tray {
+         self.out as usize + self.room(false)
+     }
+ 
++    /// The arrow is this many icons into those on the bar.
++    pub(super) fn set_split(&mut self, before: usize) {
++        self.split = before;
++    }
++
++    /// The cell of the tray the arrow takes now, counting the one in the hand and the room it makes.
++    pub(super) fn arrow_at(&self) -> usize {
++        drawer::arrow_at(self.split, self.signs[0].len(), self.gap(false))
++    }
++
++    /// How many icons go before the arrow once the one in the hand, `key`, is let go at `to`.
++    fn split_after(&self, key: &str, to: Place) -> usize {
++        let (shown, arrow) = (&self.signs[0], self.split.min(self.signs[0].len()));
++        let taken = shown.iter().position(|s| s.key == key);
++        let arrow = arrow - taken.is_some_and(|t| t < arrow) as usize;
++        arrow + (!to.away && to.at < arrow) as usize
++    }
++
+     fn find(&self, key: &str) -> Option<Place> {
+         [false, true].into_iter().find_map(|away| Some(Place { away, at: self.signs[away as usize].iter().position(|s| s.key == key)? }))
+     }
+@@ -215,7 +238,7 @@ impl Tray {
  }
  
  /// How long what is let go is on its way to its place, in ms.
@@ -105,6 +273,96 @@ index f52f70b..8eb15fd 100644
  
  /// `cells` become those of `signs` that have a slot: the ones there slide to theirs, one that comes fades in,
  /// one that goes fades out (they are given back), and only one whose picture is another is painted.
+@@ -254,6 +277,11 @@ fn sync(painter: &Painter, landing: Option<&str>, cells: &mut Vec<Cell>, signs:
+ }
+ 
+ impl Bar {
++    /// The arrow is this many of the bar's icons in, as the user left it.
++    pub fn set_tray_arrow(&mut self, before: usize) {
++        self.tray.set_split(before);
++    }
++
+     /// The tray's icons are these, on the bar and kept away, and `system` the glyphs after them. Paints only
+     /// what changed. One just let go arrives here, wherever the lists say it is.
+     pub fn sign(&mut self, painter: &Painter, tray: [Vec<Sign>; 2], system: &str) -> Result<()> {
+@@ -317,13 +345,14 @@ impl Bar {
+         }
+         let landing = self.tray.landing.as_ref().map(|(key, _)| &**key);
+         let (taken, hole) = self.tray.gap(false);
+-        // (After the arrow. At a side they may be two abreast.)
++        // (On either side of the arrow. At a side they may be two abreast.)
+         let (screen, abreast) = (self.screen.edge, self.abreast());
+         let across = h / abreast as f32;
+-        let slot = |i| drawer::slot(i, taken, hole).map(|n| {
+-            let n = n + out as usize;
+-            screen.pair((cell * (n / abreast) as f32, across * (n % abreast) as f32))
+-        });
++        let arrow = self.tray.arrow_at();
++        let slot = |i| drawer::past_arrow(i, taken, hole, out, arrow).map(|n| screen.pair((cell * (n / abreast) as f32, across * (n % abreast) as f32)));
++        // The arrow goes to its own cell, sliding there when the icons about it change.
++        let (ax, ay) = screen.pair((cell * (arrow / abreast) as f32, across * (arrow % abreast) as f32));
++        self.tray.arrow.slide(ax, ay)?;
+         let left = self.tray.left.visual().Children()?;
+         let mut gone = sync(painter, landing, &mut self.tray.cells, &self.tray.signs[0], (screen.pair((cell, across)), small), slot, |s| left.InsertAtTop(s.visual()))?;
+ 
+@@ -517,7 +546,7 @@ impl Bar {
+ 
+     /// The arrow, as a round drop on the pill: the drawer comes out of it.
+     fn arrow_box(&self) -> Shape {
+-        let ((x, y), cell) = (self.on_tray(0), self.px(self.cell()));
++        let ((x, y), cell) = (self.on_tray(self.tray.arrow_at()), self.px(self.cell()));
+         Shape { x: (x - cell / 2.0).round(), y: (y - cell / 2.0).round(), w: cell, h: cell, r: cell / 2.0 }
+     }
+ 
+@@ -542,7 +571,7 @@ impl Bar {
+             let (column, row) = (n % self.columns(), n / self.columns());
+             return Some((d.x + self.edge_of() + side * (column as f32 + 0.5), d.y + self.edge_of() + side * (row as f32 + 0.5)));
+         }
+-        Some(self.on_tray(self.tray.out as usize + n))
++        Some(self.on_tray(drawer::past_arrow(place.at, self.tray.gap(place.away).0, self.tray.gap(place.away).1, self.tray.out, self.tray.arrow_at())?))
+     }
+ 
+     /// Icon `n` of all of them: those on the bar and then those kept away.
+@@ -582,10 +611,12 @@ impl Bar {
+ 
+     /// What of the tray is that far into the status pill, along the bar and across it. None: it is past the icons.
+     pub(super) fn hit_tray(&self, (along, across): (f32, f32)) -> Option<Hit> {
+-        match self.tray_slot(along - self.before_tray(), across).checked_sub(self.tray.out as usize) {
+-            None => Some(Hit::Arrow),
+-            Some(n) => (n < self.tray.signs[0].len()).then_some(Hit::Tray(n)),
++        let cell = self.tray_slot(along - self.before_tray(), across);
++        let (out, arrow) = (self.tray.out, self.tray.arrow_at());
++        if out && cell == arrow {
++            return Some(Hit::Arrow);
+         }
++        drawer::at_cell(cell, out, arrow, self.tray.signs[0].len()).map(Hit::Tray)
+     }
+ 
+     // ---- A press and its moves. Whoever adds another thing to drag to the bar puts it beside these three.
+@@ -657,8 +688,9 @@ impl Bar {
+             Hold::Drag { from, to, hand } => (from, to, hand),
+         };
+         let before = self.tray.signs[to.away as usize].iter().filter(|s| s.key != held.key).nth(to.at).map(|s| s.key.clone());
++        let split = self.tray.split_after(&held.key, to);
+         self.tray.landing = Some((held.key.clone(), hand));
+-        let dropped = (to != from).then(|| Stowed { key: held.key.clone(), away: to.away, before });
++        let dropped = (to != from).then(|| Stowed { key: held.key.clone(), away: to.away, before, split });
+         Some((held.key, dropped))
+     }
+ 
+@@ -675,9 +707,9 @@ impl Bar {
+         let (near, status) = (self.px(NEAR), self.shapes()[3]);
+         let ((from, long), (along, deep)) = (self.run(status), self.screen.point((x, y)));
+         if deep >= self.screen.lay(status).y - near && along >= from && along < from + long {
+-            // (The first cell is the arrow's.)
+-            let n = self.tray_slot(along - from - self.before_tray(), self.pair((x - status.x, y - status.y)).1);
+-            return Some(Place { away: false, at: n.max(1).min(self.tray.others(false) + 1) - 1 });
++            // (One of the cells is the arrow's; over it, an icon lands after it.)
++            let cell = self.tray_slot(along - from - self.before_tray(), self.pair((x - status.x, y - status.y)).1);
++            return Some(Place { away: false, at: drawer::landing_bar(cell, self.tray.out, self.tray.arrow_at(), self.tray.others(false)) });
+         }
+         let d = self.tray.at().filter(|d| x >= d.x - near && x < d.x + d.w + near && y >= d.y - near && y < d.y + d.h + near)?;
+         let edge = self.edge_of();
 diff --git a/app/src/bar/flat.rs b/app/src/bar/flat.rs
 index adf586d..9e5be83 100644
 --- a/app/src/bar/flat.rs
@@ -223,10 +481,20 @@ index adf586d..9e5be83 100644
          if self.stands() {
              return self.tell_flat_standing(now);
 diff --git a/app/src/bar/load.rs b/app/src/bar/load.rs
-index c88d84a..fd124be 100644
+index c88d84a..9bffeb2 100644
 --- a/app/src/bar/load.rs
 +++ b/app/src/bar/load.rs
-@@ -53,7 +53,8 @@ fn count(painter: &Painter, text: &Text, what: Load) -> Result<(Digits, f32)> {
+@@ -1,7 +1,7 @@
+ //! How busy the PC is, as its widget tells it: on the pill some values, each with its number and, if asked, a ring that
+ //! fills (what the network moves has an arrow, and no ring: both ways together are one value, in two small lines) or a small chart of this last
+-//! minute (a drive, which is as full all of it, has none); and in the panel how each has been these last minutes,
+-//! which is the one thing painted again and again, while it is open.
++//! minute; and in the panel how each has been these last minutes, which is the one thing painted again and again,
++//! while it is open. The processor's value carries its temperature after a dot when the PC says it.
+ use super::*;
+ use super::widget::{BREAK, Been, CHART, FAINT, HEAD, Has, Mark, Of, ROW, Row, Says, Value};
+ use lumbak_compose::{Level, line};
+@@ -53,13 +53,14 @@ fn count(painter: &Painter, text: &Text, what: Load) -> Result<(Digits, f32)> {
  fn both(wanted: &[(Thing, u32)]) -> Option<(usize, [String; 2])> {
      let rate = |of: Load| wanted.iter().find(|(what, _)| what.load == of).map(|(_, value)| told::rate(*value));
      let at = wanted.iter().position(|(what, _)| what.load.is_rate())?;
@@ -236,7 +504,127 @@ index c88d84a..fd124be 100644
  }
  
  /// What the pill's chart of that draws: parts of 100, or for a rate of the most there was in it.
-@@ -264,7 +265,8 @@ mod tests {
+-fn been(history: &History, of: Load) -> Been {
+-    let steps = || history.of(of).skip(STEPS - MINUTE);
+-    let whole = if of.is_rate() { steps().flatten().max().unwrap_or(0).max(IDLE) } else { 100 };
++fn been(history: &History, of: Thing) -> Been {
++    let steps = || history.of_thing(of).skip(STEPS - MINUTE);
++    let whole = if of.load.is_rate() { steps().flatten().max().unwrap_or(0).max(IDLE) } else { 100 };
+     steps().map(|step| step.map(|v| v as f32 / whole as f32)).collect()
+ }
+ 
+@@ -70,15 +71,21 @@ impl Bar {
+         let look = self.chosen.load_look;
+         let wanted = if self.chosen.has(Widget::Load) { history.told(&self.chosen.load_pill()) } else { Vec::new() };
+         let level = |what: Thing| levels.iter().find(|l| look == ValueLook::Rings && l.0 == what && !what.load.is_rate()).map(|l| &l.1);
+-        let chart = |of: &[Load]| of.iter().filter(|load| look == ValueLook::Charts && **load != Load::Disk).map(|load| been(history, *load)).collect();
++        let chart = |of: &[Thing]| of.iter().filter(|_| look == ValueLook::Charts).map(|what| been(history, *what)).collect();
+         let value = |(what, value): (Thing, u32)| {
+-            let of = if what.load.is_rate() { Of::Second } else { Of::Hundred };
+-            Value { mark: Mark::Word(name(what)), says: Says::One(said(what.load, value), of), level: level(what), chart: chart(&[what.load]), old: false }
++            let hot = (what.load == Load::Cpu).then(|| history.heat(what)).flatten();
++            let (text, of) = match (what.load.is_rate(), hot) {
++                (true, _) => (said(what.load, value), Of::Second),
++                // (A percentage and, after a dot, how hot it is: "10% · 52 °C".)
++                (false, Some(heat)) => (format!("{} · {}", said(what.load, value), heat.said(crate::lang::fahrenheit())), Of::Hot),
++                (false, None) => (said(what.load, value), Of::Hundred),
++            };
++            Value { mark: Mark::Word(name(what)), says: Says::One(text, of), level: level(what), chart: chart(&[what]), old: false }
+         };
+         let values: Vec<Value> = match both(&wanted) {
+             Some((at, says)) => {
+                 let mut values: Vec<Value> = wanted.into_iter().filter(|(what, _)| !what.load.is_rate()).map(value).collect();
+-                values.insert(at, Value { mark: Mark::Word("↓↑".into()), says: Says::Pack(says), level: None, chart: chart(&[Load::Down, Load::Up]), old: false });
++                values.insert(at, Value { mark: Mark::Word("↓↑".into()), says: Says::Pack(says), level: None, chart: chart(&[Thing { load: Load::Down, drive: None }, Thing { load: Load::Up, drive: None }]), old: false });
+                 values
+             }
+             None => wanted.into_iter().map(value).collect(),
+@@ -93,9 +100,8 @@ impl Bar {
+         if self.grown(Widget::Load) { self.history(painter, history) } else { Ok(()) }
+     }
+ 
+-    /// The panel shows this: for each value, on the pill or not, its line, what it is now and its highest; for a drive,
+-    /// how full it is. Only the lines are painted, when there is something new, and a drive's bar when it is
+-    /// another. Before it opens, and while it is open.
++    /// The panel shows this: for each value, on the pill or not, its line, what it is now and its highest (for a drive,
++    /// how busy it is). Only the lines are painted, when there is something new. Before it opens, and while it is open.
+     pub fn history(&mut self, painter: &Painter, history: &History) -> Result<()> {
+         const OF: Widget = Widget::Load;
+         crate::load::look();
+@@ -118,20 +124,15 @@ impl Bar {
+             let (key, over) = (name(what), if n > 0 { self.px(BREAK) } else { 0.0 });
+             let mut row = match board.take(&key) {
+                 Some(row) => row,
+-                None if what.load == Load::Disk => self.full(OF, painter, &key, &title(what), over)?,
+                 None => self.lined(painter, &key, what, over)?,
+             };
+             row.over(over);
+-            let drive = history.drives.iter().flatten().find(|d| Some(d.letter) == what.drive);
+-            if let Some(drive) = drive {
+-                let (free, total) = (told::space(drive.free), told::space(drive.total));
+-                self.fill_up(&mut row, Some(drive.used()), None, &crate::say(format!("{free} free of {total}"), format!("{free} libres de {total}")))?;
+-            } else if let Has::Line(now, high, line_of) = &row.has {
+-                let (shown, highest) = (|v: Option<u32>| v.map_or(String::new(), |v| said(what.load, v)), history.highest(what.load));
+-                now.show(&shown(history.last()[what.load as usize]))?;
++            if let Has::Line(now, high, line_of) = &row.has {
++                let (shown, highest) = (|v: Option<u32>| v.map_or(String::new(), |v| said(what.load, v)), history.highest_thing(what));
++                now.show(&shown(history.of_thing(what).last().flatten()))?;
+                 high.show(&shown(highest))?;
+                 let whole = if what.load.is_rate() { highest.unwrap_or(0).max(IDLE) } else { 100 };
+-                let parts = history.of(what.load).map(|value| value.map(|v| v as f32 / whole as f32));
++                let parts = history.of_thing(what).map(|value| value.map(|v| v as f32 / whole as f32));
+                 line_of.paint(|dc| line(dc, parts, Shape { x: air, y: air, w: chart.0, h: chart.1, r: 0.0 }, LINE * self.screen.scale, self.accent(true)))?;
+                 if self.grown(OF) && !row.new {
+                     line_of.follow(chart.0 / (STEPS - 1) as f32, 0.0)?;
+@@ -224,7 +225,7 @@ mod tests {
+         Ok(())
+     }
+ 
+-    /// The chart's room is fixed, whatever it draws; a drive has none; and the short way is without it.
++    /// The chart's room is fixed, whatever it draws, a drive's too; and the short way is without it.
+     #[test]
+     fn a_chart_is_as_wide_whatever_it_draws() -> Result<()> {
+         let engine = Engine::new()?;
+@@ -235,6 +236,7 @@ mod tests {
+             bar.set(&Settings { load_values: load_values.to_vec(), load_look, ..Settings::default() })?;
+             history.tell(std::time::Duration::ZERO, [Some(cpu), None, None, None, None, Some(cpu * 90_000), Some(5)]);
+             history.drives = told::drives([told::Drive { letter: 'C', free: 1 << 30, total: 2 << 30 }].into_iter());
++            history.tell_busy(std::time::Duration::ZERO, [Some(cpu), None, None, None, None, None, None, None]);
+             bar.busy(&painter, &history, &[])?;
+             Ok(bar.widgets[Widget::Load as usize].widths())
+         };
+@@ -242,7 +244,9 @@ mod tests {
+             let (plain, few, many) = (wide(values, ValueLook::Numbers, 3)?, wide(values, ValueLook::Charts, 3)?, wide(values, ValueLook::Charts, 97)?);
+             assert!(few == many && few.0 == plain.0 + 28.0 + 7.0 && few.1 == plain.0, "{plain:?} {few:?} {many:?}");
+         }
+-        assert_eq!(wide(&[Load::Disk], ValueLook::Charts, 3)?.0, wide(&[Load::Disk], ValueLook::Numbers, 3)?.0);
++        // (A drive has a chart too now: how busy it is, of 100.)
++        let (plain, few, many) = (wide(&[Load::Disk], ValueLook::Numbers, 3)?, wide(&[Load::Disk], ValueLook::Charts, 3)?, wide(&[Load::Disk], ValueLook::Charts, 97)?);
++        assert!(few == many && few.0 == plain.0 + 28.0 + 7.0 && few.1 == plain.0, "{plain:?} {few:?} {many:?}");
+         Ok(())
+     }
+ 
+@@ -252,11 +256,18 @@ mod tests {
+         let of = |down: u32, load: Load| {
+             let mut history = History::default();
+             history.tell(std::time::Duration::ZERO, [Some(40), None, None, None, None, Some(down), None]);
+-            let line = been(&history, load);
++            let line = been(&history, Thing { load, drive: None });
+             (line.len(), line[0], line[MINUTE - 1])
+         };
+         assert_eq!(of(0, Load::Cpu), (MINUTE, None, Some(0.4)));
+         assert_eq!([of(400_000, Load::Down).2, of(10_000, Load::Down).2, of(0, Load::Up).2], [Some(1.0), Some(0.1), None]);
++        // And of a drive, as busy as its own line says.
++        let thing = Thing { load: Load::Disk, drive: Some('C') };
++        let mut history = History::default();
++        history.drives = told::drives([told::Drive { letter: 'C', free: 1 << 30, total: 2 << 30 }].into_iter());
++        history.tell_busy(std::time::Duration::ZERO, [Some(30), None, None, None, None, None, None, None]);
++        let line = been(&history, thing);
++        assert_eq!((line.len(), line[MINUTE - 1], history.highest_thing(thing)), (MINUTE, Some(0.3), Some(30)));
+     }
+ 
+     #[test]
+@@ -264,7 +275,8 @@ mod tests {
          let of = |all: &[(Load, u32)]| both(&all.iter().map(|(load, value)| (Thing { load: *load, drive: None }, *value)).collect::<Vec<_>>());
          let says = ["2 KB/s".to_string(), "1.2 MB/s".to_string()];
          assert_eq!(of(&[(Load::Cpu, 5), (Load::Up, 1_200_000), (Load::Ram, 6), (Load::Down, 2_000)]), Some((1, says)));
@@ -246,8 +634,56 @@ index c88d84a..fd124be 100644
      }
  
      /// What the panel's lines say with those things that hot.
+diff --git a/app/src/bar/menu.rs b/app/src/bar/menu.rs
+index 941bf72..1698282 100644
+--- a/app/src/bar/menu.rs
++++ b/app/src/bar/menu.rs
+@@ -74,6 +74,8 @@ pub enum Act {
+     Quit,
+     /// Something of the Start menu's.
+     Thing(offers::Do),
++    /// The `n`th shortcut of the System Tools button (`lumbak_platform::tools::system_tools`).
++    Tool(usize),
+     /// Of a notification: what its cross does; no more from the app that sent that one; and Windows' settings for them.
+     Clear(Spot),
+     Hush(u32),
+@@ -103,6 +105,8 @@ pub enum Of<'a> {
+     Widget(Widget),
+     /// A thing of the Start menu.
+     Thing(offers::Thing),
++    /// The System Tools folder's shortcuts, Device Manager and Run: read when the menu is built.
++    Tools,
+     /// A notification, or its stack: which, what clears it, and whether its app can be turned off.
+     Note(u32, Spot, bool),
+ }
+@@ -129,6 +133,25 @@ fn groups(of: Option<Of>, locked: bool, end: bool) -> Vec<Vec<Item>> {
+         ]];
+     };
+     let (b, pinned) = match of {
++        // (Read now: the folder may have changed since the menu was asked for. The last two are Windows' own.)
++        Of::Tools => {
++            let tools = lumbak_platform::tools::system_tools();
++            let extra = tools.len().saturating_sub(2);
++            let item = |n: usize, tool: &lumbak_platform::tools::Tool| {
++                let sign = match tool.name.as_str() {
++                    "Device Manager" => "\u{E770}",
++                    "Run" => "\u{E768}",
++                    _ => "\u{E90F}",
++                };
++                Item { act: Act::Tool(n), sign, name: tool.name.clone(), able: true }
++            };
++            let mut list: Vec<Vec<Item>> = Vec::new();
++            if extra > 0 {
++                list.push(tools[..extra].iter().enumerate().map(|(n, tool)| item(n, tool)).collect());
++            }
++            list.push(tools[extra..].iter().enumerate().map(|(n, tool)| item(extra + n, tool)).collect());
++            return list;
++        }
+         Of::App(b, pinned) => (b, pinned),
+         Of::Widget(widget) => return vec![
+             vec![item(Act::Configure(widget), "\u{E713}", crate::say("Configure…", "Configurar…"), true)],
 diff --git a/app/src/bar/skin.rs b/app/src/bar/skin.rs
-index d6a67c3..13a0d80 100644
+index d6a67c3..c0b70ec 100644
 --- a/app/src/bar/skin.rs
 +++ b/app/src/bar/skin.rs
 @@ -195,14 +195,15 @@ impl Skin {
@@ -268,34 +704,383 @@ index d6a67c3..13a0d80 100644
              board: plain(Tint::Plain(BOARD), WHITE),
              drawer: plain(Tint::Bar, WHITE),
              note: plain(Tint::Plain(NOTE), WHITE),
+@@ -333,7 +334,8 @@ impl<'a> Dye<'a> {
+         let of = |a, [r, g, b]: [u8; 3]| Color { A: a, R: r, G: g, B: b };
+         let some = |much| if self.colours.solid { 255 } else { much };
+         match tint {
+-            Tint::Plain(colour) => colour,
++            // Plain tints are translucent only while transparency is on (e.g. Win10's glass ground).
++            Tint::Plain(colour) => Color { A: some(colour.A), ..colour },
+             Tint::Bar => Color { A: some(GROUND.A), ..GROUND },
+             Tint::Window(much) => of(some(much), aero::glass(self.colours.accent)),
+             Tint::Accent(much) => of(some(much), tint::readable(self.colours.accent)),
+diff --git a/app/src/bar/start.rs b/app/src/bar/start.rs
+index a11fbfc..c01381a 100644
+--- a/app/src/bar/start.rs
++++ b/app/src/bar/start.rs
+@@ -829,19 +829,33 @@ impl Bar {
+         self.start.as_ref().map(|open| if open.glass.is_some() { open.at } else { self.panel_at(Panel::Home) }).or_else(|| self.ten_at()).or_else(|| self.eight_at()).or_else(|| self.seven_at())
+     }
+ 
+-    /// From the side of the apps' pill to the first app: with a tile, that goes before.
++    /// From the side of the apps' pill to the first app: the tools' button goes before them, and a tile before it.
+     pub(super) fn first(&self) -> f32 {
+         match self.skin() {
+             Some(skin) => skin.sizes.first,
+-            _ if self.start_in_pill() => super::PAD,
+-            _ => super::PAD + SLOT,
++            _ if self.start_in_pill() => super::PAD + super::TOOLS,
++            _ => super::PAD + SLOT + super::TOOLS,
+         }
+     }
+ 
++    /// The tools' button's place from the side of the apps' pill (`super::TOOLS` wide): after the tile if there is one.
++    pub(super) fn tools_at(&self) -> f32 {
++        self.first() - super::TOOLS
++    }
++
+     /// The options are others, and the first app was at `had`: the tile comes or goes, and the apps make room.
+     pub(super) fn start_set(&mut self, had: f32) -> Result<()> {
+         WIDEST.fetch_max(self.cells().1 as u8, Relaxed);
+         let by = self.px(self.first()) - self.px(had);
++        // The tools' button follows the tile: it slides with the apps, after it or first.
++        if !self.flat() {
++            let (x, y) = self.screen.edge.pair((self.px(self.tools_at()), 0.0));
++            if by == 0.0 {
++                self.tools.place(x, y)?;
++            } else {
++                self.tools.slide(x, y)?;
++            }
++        }
+         if by == 0.0 {
+             return Ok(());
+         }
+diff --git a/app/src/bar/start_rings.rs b/app/src/bar/start_rings.rs
+index 0b2a43b..1ccaec2 100644
+--- a/app/src/bar/start_rings.rs
++++ b/app/src/bar/start_rings.rs
+@@ -1,11 +1,11 @@
+-//! Blocks of small rings: how full the memory and the disk are, and the battery of each peripheral. A ring is the compositor's and
++//! Blocks of small rings: how busy the memory and the disk are, and the battery of each peripheral. A ring is the compositor's and
+ //! fills on a spring ([`Level`]); beside it two lines, painted again only when they say something else.
+ use super::*;
+ use crate::bar::devices::sign;
+ use crate::bar::widget::{LOW, REST};
+ use lumbak_compose::{Level, Ring, Swing};
+ use lumbak_core::devices::Device;
+-use lumbak_core::load::{self as told, History};
++use lumbak_core::load::History;
+ use lumbak_core::settings::Load;
+ 
+ /// How big a ring is and its line, from one row to the next, from it to its words, and the least a ring and its words take.
+@@ -47,14 +47,15 @@ impl Gauges {
+ }
+ 
+ impl Bar {
+-    /// The memory, and the disk Windows is on: how much of it is in use, and what is left.
++    /// The memory, and the disk Windows is on: how busy each is now.
+     pub(in crate::bar) fn space_rings(&mut self, painter: &Painter, history: &History) -> Result<()> {
+         if !self.has_block(Kind::Space) {
+             return Ok(());
+         }
+         let say = crate::say::<&'static str>;
+         let ram = history.last()[Load::Ram as usize].map(|v| Gauge { key: "ram".into(), sign: "\u{E950}", words: [format!("{v}%"), say("Memory", "Memoria").into()], part: Some(v as f32 / 100.0), low: v >= 95 });
+-        let disk = history.drives.iter().flatten().next().map(|d| Gauge { key: "disk".into(), sign: "\u{EDA2}", words: [told::space(d.free), say("Free", "Libres").into()], part: Some(d.used() as f32 / 100.0), low: d.used() >= 95 });
++        // (How busy it is, not how full: the same number as the disk's value on the pill.)
++        let disk = history.told(&[Load::Disk]).into_iter().next().map(|(_, v)| Gauge { key: "disk".into(), sign: "\u{EDA2}", words: [format!("{v}%"), say("Busy", "Actividad").into()], part: Some(v as f32 / 100.0), low: false });
+         self.gauges(painter, Kind::Space, ram.into_iter().chain(disk).collect(), "")
+     }
+ 
+diff --git a/app/src/bar/widget.rs b/app/src/bar/widget.rs
+index 0375364..3258a70 100644
+--- a/app/src/bar/widget.rs
++++ b/app/src/bar/widget.rs
+@@ -92,6 +92,8 @@ pub(super) enum Of {
+     Second,
+     /// It has no end: money, credits.
+     Sum,
++    /// A percentage and, after a dot, how hot it is: "10% · 52 °C".
++    Hot,
+ }
+ 
+ pub(super) enum Says {
+@@ -383,6 +385,7 @@ fn digits(painter: &Painter, text: &Text, of: Of, mold: &str) -> Result<(Digits,
+         Of::Second => ("0123456789. KMGB/s", 8, &RATES),
+         Of::Hundred => ("0123456789%–", 4, &["00%"]),
+         Of::About => ("0123456789%~", 5, &["~00%"]),
++        Of::Hot => ("0123456789%– ·°CF", 13, &["000% · 000 °C", "000% · 000 °F"]),
+         // (With the spaces and the letters of "1,2 mil M $" and "$1.2B".)
+         Of::Sum => ("0123456789.,-$¥ KMBTmil", 13, &[mold]),
+     };
+diff --git a/app/src/load.rs b/app/src/load.rs
+index 8499e7c..b8dfd4f 100644
+--- a/app/src/load.rs
++++ b/app/src/load.rs
+@@ -2,11 +2,12 @@
+ //! kept for some minutes. (The one thing here that runs by itself: most of the numbers are what happened
+ //! between two reads.) With every bar out of the way or nobody at the screen the thread sleeps; with the widget
+ //! off, or none of its values chosen, there is no thread. What isn't shown isn't read: the graphics card's reader is
+-//! there only while a value of its is, the network's too, and the disk is asked now and then. How hot they are is only in the
+-//! panel and in the Start menu's block, and read only while one of them shows (`look`).
++//! there only while a value of its is, the network's too, and the disk is asked now and then. How hot the card and the disks
++//! are is only in the panel and in the Start menu's block, and read only while one of them shows (`look`); the processor's
++//! is in the pill too, so it is read whenever the processor is, a few seconds apart.
+ use crate::bar::{self, Bar};
+ use lumbak_compose::{Level, PAINTS, Painter, Result};
+-use lumbak_core::load::{Drive, Drives, Heat, History, Now, STEP, Thing, VALUES, drives};
++use lumbak_core::load::{Drive, DriveBusy, Drives, Heat, History, Now, STEP, Thing, VALUES, drives};
+ use lumbak_core::settings::{Load, LoadDisks, Settings, ValueLook, Widget};
+ use lumbak_platform::heat;
+ use lumbak_platform::load::{self as reads, Glance, Graphics, Network};
+@@ -23,7 +24,7 @@ static SEEN: AtomicBool = AtomicBool::new(true);
+ /// With the disk's bit: all the drives, not only Windows'.
+ const EVERY: u8 = 1 << VALUES;
+ /// What has been read and the loop hasn't taken yet, and when.
+-static READ: Mutex<Option<(Duration, Now, Drives)>> = Mutex::new(None);
++static READ: Mutex<Option<(Duration, Now, Drives, DriveBusy)>> = Mutex::new(None);
+ /// When somebody last looked at the history, and for how long that counts: each reading tells it again while it shows, and
+ /// then nothing has to say that it was put away.
+ static LOOKED: Mutex<Option<Instant>> = Mutex::new(None);
+@@ -40,6 +41,8 @@ const SOON: Duration = Duration::from_millis(500);
+ const DISK: Duration = Duration::from_secs(30);
+ /// And warms up slowly: one may take a quarter of a second to say how hot it is.
+ const WARMS: Duration = Duration::from_secs(10);
++/// The processor's temperature changes slowly too: how often it is asked while the pill shows it.
++const HEAT_EVERY: Duration = Duration::from_secs(5);
+ 
+ fn bit(what: Load) -> u8 {
+     1 << what as u8
+@@ -70,6 +73,7 @@ impl Loads {
+                     (now[Load::Gpu as usize], now[Load::Vram as usize]) = (None, None);
+                 }
+                 loads.history.tell(STEP * n, now);
++                loads.history.tell_busy(STEP * n, made_up_busy(n, 1));
+             }
+             loads.history.drives = drives(MADE_UP.into_iter().take(1));
+             *HEATS.lock().unwrap() = made_up_heats(BEFORE);
+@@ -83,7 +87,10 @@ impl Loads {
+     /// Made-up numbers that stay as they are, and nothing is read: for a trial of something else.
+     pub fn made_up(tell: fn(usize)) -> Self {
+         let mut loads = Loads { history: History::default(), levels: Vec::new(), since: Instant::now(), fake: true, tell };
+-        (0..BEFORE).for_each(|n| loads.history.tell(STEP * n, made_up(n)));
++        (0..BEFORE).for_each(|n| {
++            loads.history.tell(STEP * n, made_up(n));
++            loads.history.tell_busy(STEP * n, made_up_busy(n, MADE_UP.len()));
++        });
+         loads.history.drives = drives(MADE_UP.into_iter());
+         loads.history.heats = made_up_heats(BEFORE);
+         *HEATS.lock().unwrap() = made_up_heats(BEFORE);
+@@ -107,6 +114,7 @@ impl Loads {
+             // Off, these are not the last numbers any more: they must not show when it is back.
+             self.history.tell(self.since.elapsed(), Now::default());
+             self.history.drives = Drives::default();
++            self.history.tell_busy(self.since.elapsed(), DriveBusy::default());
+         }
+         let (since, tell) = (self.since, self.tell);
+         let mut reader = READER.lock().unwrap();
+@@ -120,9 +128,10 @@ impl Loads {
+ 
+     /// The loop was told: new numbers, or other settings. Every bar shows them.
+     pub fn came(&mut self, step: usize, chosen: &mut Settings, bars: &mut [Bar], painter: &Painter) -> Result<()> {
+-        if let Some((at, now, drives)) = READ.lock().unwrap().take() {
++        if let Some((at, now, drives, busy)) = READ.lock().unwrap().take() {
+             self.history.tell(at, now);
+             self.history.drives = drives;
++            self.history.tell_busy(at, busy);
+         }
+         self.history.heats.clone_from(&HEATS.lock().unwrap());
+         let step = step.checked_sub(1).and_then(|n| RUN.get(n));
+@@ -206,6 +215,10 @@ fn read(since: Instant, tell: fn(usize)) {
+     let mut network: Option<Network> = None;
+     // When they were asked, whether it was all of them, and what they said.
+     let mut disk: Option<(Instant, bool, Drives)> = None;
++    // How busy the drives are: who it was made for, and since when.
++    let mut busy: Option<(Vec<char>, reads::DiskBusy)> = None;
++    // The processor's temperature, when it was last asked, and what it said (if anything).
++    let mut cpu_heat: Option<(Instant, Option<Heat>)> = None;
+     let mut asked: Option<Instant> = None;
+     let (mut last, mut wait, mut told) = (Instant::now(), Some(SOON), false);
+     loop {
+@@ -244,7 +257,8 @@ fn read(since: Instant, tell: fn(usize)) {
+             }
+             if long {
+                 glance = Glance::new();
+-                HEATS.lock().unwrap().clear();
++                busy = None;
++                asked = None;
+             }
+             (last, wait) = (Instant::now(), Some(SOON));
+             continue;
+@@ -264,17 +278,40 @@ fn read(since: Instant, tell: fn(usize)) {
+         }
+         let now = [Some(of(cpu)), Some(share(memory)), gpu.map(of), vram.map(share), None, down.map(rate), up.map(rate)];
+         let drives = disk.map_or_else(Drives::default, |d| d.2);
+-        *READ.lock().unwrap() = Some((since.elapsed(), now, drives));
++        // How busy each drive is: the same letters as the drives told, every step (it is a rate, like the network's).
++        let letters: Vec<char> = drives.iter().flatten().map(|d| d.letter).collect();
++        if busy.as_ref().is_some_and(|(was, _)| *was != letters) {
++            busy = None;
++        }
++        let mut is_busy = DriveBusy::default();
++        if !letters.is_empty() {
++            let reader = &mut busy.get_or_insert_with(|| (letters.clone(), reads::DiskBusy::new())).1;
++            is_busy.iter_mut().zip(reader.read(&letters)).for_each(|(slot, value)| *slot = value);
++        }
++        let want_cpu_heat = wanted & bit(Load::Cpu) != 0;
++        if !want_cpu_heat {
++            cpu_heat = None;
++        } else if cpu_heat.as_ref().is_none_or(|(at, _)| at.elapsed() >= HEAT_EVERY) {
++            cpu_heat = Some((Instant::now(), heat::cpu()));
++        }
++        let hot_cpu = want_cpu_heat.then(|| cpu_heat.as_ref().and_then(|(_, heat)| *heat)).flatten().map(|heat| (Thing { load: Load::Cpu, drive: None }, heat));
++        *READ.lock().unwrap() = Some((since.elapsed(), now, drives, is_busy));
+         (last, wait, told) = (Instant::now(), Some(STEP), true);
+         let looked = LOOKED.lock().unwrap().is_some_and(|at| at.elapsed() < LOOK);
+-        if looked {
+-            let card = graphics.as_ref().filter(|g| g.0).and_then(|g| g.1.heat()).map(|heat| (Thing { load: Load::Gpu, drive: None }, heat));
++        {
+             let mut heats = HEATS.lock().unwrap();
+-            heats.retain(|(thing, _)| thing.drive.is_some());
+-            heats.extend(card);
+-        } else {
+-            HEATS.lock().unwrap().clear();
+-            asked = None;
++            // The disks stay (they are asked apart); the processor's while it is shown and says something; the card's only
++            // while somebody looks.
++            heats.retain(|(thing, _)| thing.drive.is_some() || (want_cpu_heat && thing.load == Load::Cpu) || (looked && thing.load == Load::Gpu));
++            // (The processor's is told again each time: its old one goes first.)
++            heats.retain(|(thing, _)| thing.drive.is_some() || thing.load != Load::Cpu);
++            heats.extend(hot_cpu);
++            if looked {
++                let card = graphics.as_ref().filter(|g| g.0).and_then(|g| g.1.heat()).map(|heat| (Thing { load: Load::Gpu, drive: None }, heat));
++                heats.extend(card);
++            } else {
++                asked = None;
++            }
+         }
+         tell(0);
+         if looked && drives[0].is_some() && asked.is_none_or(|at| at.elapsed() >= WARMS) {
+@@ -362,10 +399,25 @@ fn made_up(n: u32) -> Now {
+     [wave(28.0, 20.0, 0.21), wave(49.0, 3.0, 0.05), wave(50.0, 40.0, 0.09), wave(17.0, 4.0, 0.03), None, rate(6.3, 1.4, 0.6), rate(5.0, 1.2, 0.45)]
+ }
+ 
+-/// The card goes over its limit and back; the disk stays well under its own.
++/// How busy the first `many` drives are, each its own way.
++fn made_up_busy(n: u32, many: usize) -> DriveBusy {
++    let swing = |middle: f32, by: f32, pace: f32| middle + by * (n as f32 * pace).sin() + by * 0.5 * (n as f32 * pace * 3.7).cos();
++    let wave = |middle, by, pace| Some(swing(middle, by, pace).clamp(0.0, 100.0) as u32);
++    let all = [wave(30.0, 25.0, 0.17), wave(9.0, 7.0, 0.11), wave(55.0, 40.0, 0.13)];
++    let mut busy = DriveBusy::default();
++    busy.iter_mut().zip(all).take(many).for_each(|(slot, value)| *slot = value);
++    busy
++}
++
++/// The card goes over its limit and back; the disk stays well under its own; the processor sits in the middle.
+ fn made_up_heats(n: u32) -> Vec<(Thing, Heat)> {
+     let card = Heat { now: 74 + (14.0 * (n as f32 * 0.09).sin()) as i32, limit: Some(83) };
+-    vec![(Thing { load: Load::Gpu, drive: None }, card), (Thing { load: Load::Disk, drive: Some('C') }, Heat { now: 41 + (n / 8 % 2) as i32, limit: Some(85) })]
++    let cpu = Heat { now: 52 + (6.0 * (n as f32 * 0.07).sin()) as i32, limit: Some(100) };
++    vec![
++        (Thing { load: Load::Cpu, drive: None }, cpu),
++        (Thing { load: Load::Gpu, drive: None }, card),
++        (Thing { load: Load::Disk, drive: Some('C') }, Heat { now: 41 + (n / 8 % 2) as i32, limit: Some(85) }),
++    ]
+ }
+ 
+ /// The trial's thread: the steps of `RUN` one after another, each said on stderr with what was painted in the
+@@ -373,7 +425,7 @@ fn made_up_heats(n: u32) -> Vec<(Thing, Heat)> {
+ fn pretend(tell: fn(usize)) {
+     let (mut n, mut many, from) = (BEFORE, 1, Instant::now());
+     let mut read = |many: usize| {
+-        *READ.lock().unwrap() = Some((STEP * n, made_up(n), drives(MADE_UP.into_iter().take(many))));
++        *READ.lock().unwrap() = Some((STEP * n, made_up(n), drives(MADE_UP.into_iter().take(many)), made_up_busy(n, many)));
+         *HEATS.lock().unwrap() = made_up_heats(n);
+         n += 1;
+     };
 diff --git a/app/src/main.rs b/app/src/main.rs
-index 5bea6ae..d1443a1 100644
+index 5bea6ae..5e469cf 100644
 --- a/app/src/main.rs
 +++ b/app/src/main.rs
-@@ -2624,6 +2624,7 @@ fn run() -> Result<()> {
+@@ -969,7 +969,11 @@ fn volume(to: f32) {
+                     next.1.take()
+                 };
+                 match newest {
+-                    Some(volume) => status::set_volume(volume),
++                    Some(volume) => {
++                        status::set_volume(volume);
++                        // (Heard at the new volume, as Windows' own keys make each step: the slider and the wheel too.)
++                        status::test_sound();
++                    }
+                     None => break,
+                 }
+             }
+@@ -2624,6 +2628,7 @@ fn run() -> Result<()> {
                          Some(Hit::Notes) => (say("Notifications", "Notificaciones").to_string(), None),
                          Some(Hit::Desktop) => (say("Show desktop", "Mostrar escritorio").to_string(), None),
                          Some(Hit::Clock) => (today(), None),
-+                        Some(Hit::Lang) => (say("Keyboard language - click to change", "Idioma del teclado - clic para cambiar").to_string(), None),
++                        Some(Hit::Lang) => (say("Keyboard language - click to choose", "Idioma del teclado - clic para elegir").to_string(), None),
                          Some(on @ Hit::Widget(Widget::Lumbi)) if bar.tells(on) => (Bar::lumbi_says(&lumbi), None),
                          // (Its panel may have gone meanwhile.)
                          Some(on @ Hit::Tasks) if bar.tells(on) => (say("Task Manager", "Administrador de tareas").to_string(), None),
-@@ -3688,7 +3689,7 @@ fn run() -> Result<()> {
+@@ -2633,6 +2638,7 @@ fn run() -> Result<()> {
+                         Some(on @ Hit::Home(Spot::Own)) if bar.tells(on) => (mind.own.as_ref().map(|own| own.1.tip.clone()).unwrap_or_default(), None),
+                         Some(Hit::Home(spot)) => (bar.said_of(spot).unwrap_or_default().to_string(), None),
+                         Some(Hit::Start) => (say("Start", "Inicio").to_string(), None),
++                        Some(Hit::Tools) => (say("System Tools", "Herramientas del sistema").to_string(), None),
+                         _ => (String::new(), None),
+                     };
+                     let Some((_, on)) = to.filter(|_| !words.is_empty()) else {
+@@ -3553,6 +3559,10 @@ fn run() -> Result<()> {
+                         (Act::Close, Some(b)) => b.windows.iter().for_each(|w| wins::close_window(w.hwnd)),
+                         (Act::End, Some(b)) => wins::end_task(&b.windows.iter().map(|w| w.hwnd).collect::<Vec<_>>()),
+                         (Act::Tasks, _) => wins::launch("taskmgr.exe"),
++                        (Act::Tool(n), _) if trial => eprintln!("would open System Tools' {n}"),
++                        (Act::Tool(n), _) => {
++                            lumbak_platform::tools::open(n);
++                        }
+                         (Act::Icon, Some(b)) => {
+                             Sheet::open(&mut sheet, &engine, &painter, &chosen, bars[i].screen.rect, Sheet::ICONS)?;
+                             if let Some(open) = &mut sheet {
+@@ -3688,7 +3698,7 @@ fn run() -> Result<()> {
                              Some(Hit::Peek(_)) => bars[i].peeked().map(|p| (p.0, true)),
                              _ if bars[i].opened() == Some(Panel::Folder) && !matches!(hit, Some(Hit::Inside(_))) => None,
                              Some(at @ (Hit::App(_) | Hit::Inside(_))) => apps.under(&bars[i], i, at).map(|b| (at, !b.windows.is_empty() && !folders::is(&b.app))),
 -                            Some(at @ (Hit::Tray(_) | Hit::Arrow | Hit::System | Hit::Clock | Hit::Start | Hit::Sign(_) | Hit::Notes | Hit::Desktop | Hit::Tasks | Hit::Again | Hit::Bluetooth | Hit::Talk(_) | Hit::Home(_) | Hit::Widget(Widget::Lumbi))) if bars[i].tells(at) => Some((at, false)),
-+                            Some(at @ (Hit::Tray(_) | Hit::Arrow | Hit::System | Hit::Clock | Hit::Lang | Hit::Start | Hit::Sign(_) | Hit::Notes | Hit::Desktop | Hit::Tasks | Hit::Again | Hit::Bluetooth | Hit::Talk(_) | Hit::Home(_) | Hit::Widget(Widget::Lumbi))) if bars[i].tells(at) => Some((at, false)),
++                            Some(at @ (Hit::Tray(_) | Hit::Arrow | Hit::System | Hit::Clock | Hit::Lang | Hit::Start | Hit::Tools | Hit::Sign(_) | Hit::Notes | Hit::Desktop | Hit::Tasks | Hit::Again | Hit::Bluetooth | Hit::Talk(_) | Hit::Home(_) | Hit::Widget(Widget::Lumbi))) if bars[i].tells(at) => Some((at, false)),
                              _ => None,
                          };
                          ask(&mut wanted, &mut waiting, shown(&bars), h, on);
-@@ -4049,6 +4050,13 @@ fn run() -> Result<()> {
+@@ -4049,6 +4059,37 @@ fn run() -> Result<()> {
                                  clicks.dismiss();
                                  continue;
                              }
-+                            // The language sign: cycle the keyboard language of the window in front.
++                            // Beside Start: the System Tools folder's shortcuts, Device Manager and Run, in a menu.
++                            Some(Hit::Tools) => {
++                                let before = match opened {
++                                    Some((of, before)) => {
++                                        if let Some(bar) = bars.iter_mut().find(|b| b.screen.input() == of && of != h) {
++                                            bar.open(None)?;
++                                        }
++                                        before
++                                    }
++                                    None => GetForegroundWindow(),
++                                };
++                                opened = Some((h, before));
++                                let name = say("System Tools", "Herramientas del sistema");
++                                let tools = About { on: Hit::Tools, name, of: Of::Tools };
++                                bars[i].menu(&engine, &painter, (x, y), Some(&tools))?;
++                                about = None;
++                                if !trial {
++                                    post(WM_KEYBOARD);
++                                }
++                                clicks.dismiss();
++                                continue;
++                            }
++                            // The language sign: Windows' own list (Win+Space), so the switch is seen; cycle if it can't.
 +                            Some(Hit::Lang) => {
-+                                if !trial { let _ = lumbak_platform::keys::cycle_language(); }
++                                if !trial && !lumbak_platform::keys::choose_language() {
++                                    let _ = lumbak_platform::keys::cycle_language();
++                                }
 +                                bars[i].tell_lang()?;
 +                                clicks.dismiss();
 +                                continue;
@@ -303,7 +1088,7 @@ index 5bea6ae..d1443a1 100644
                              // The tray's arrow, and what is in its drawer, which stays for a second click.
                              Some(Hit::Arrow) => {
                                  signs::open(&mut bars, i, &engine, &painter, &mut opened)?;
-@@ -4461,7 +4469,7 @@ fn run() -> Result<()> {
+@@ -4461,7 +4502,7 @@ fn run() -> Result<()> {
                              Some(Hit::Start) => flyouts::start(),
                              Some(Hit::Desktop) if trial => eprintln!("would open: the desktop"),
                              Some(Hit::Desktop) => flyouts::desktop(),
@@ -312,273 +1097,26 @@ index 5bea6ae..d1443a1 100644
                              // Windows 10's arrows, to another row of apps.
                              Some(Hit::Turn(next)) => {
                                  bars[i].travel(if next { 1.0 } else { -1.0 })?;
-diff --git a/apply_lumbak_patches.py b/apply_lumbak_patches.py
-new file mode 100644
-index 0000000..9d27c6b
---- /dev/null
-+++ b/apply_lumbak_patches.py
-@@ -0,0 +1,261 @@
-+#!/usr/bin/env python3
-+"""Apply all requested lumbak changes to a fresh clone. Run inside the repo root."""
-+import pathlib, sys
-+
-+def patch(path, old, new):
-+    p = pathlib.Path(path); s = p.read_text(encoding='utf-8')
-+    if old not in s:
-+        print("MISS", path, repr(old[:110])); sys.exit(1)
-+    p.write_text(s.replace(old, new, 1), encoding='utf-8'); print("ok", path)
-+
-+# ---------- faster animations ----------
-+for path, old, new in [
-+ ("crates/compose/src/glass.rs","pub(crate) const PERIOD: f32 = 0.055;","pub(crate) const PERIOD: f32 = 0.040;"),
-+ ("crates/compose/src/glass.rs","const GROWS: (f32, f32) = (0.78, 1.0 / 15.0);","const GROWS: (f32, f32) = (0.78, 1.0 / 21.0);"),
-+ ("crates/compose/src/glass.rs","(false, true) => (1.0, 1.0 / 19.0),","(false, true) => (1.0, 1.0 / 27.0),"),
-+ ("crates/compose/src/glass.rs","Swing::new(1.0, 1.0 / 32.0)","Swing::new(1.0, 1.0 / 45.0)"),
-+ ("app/src/bar/flat.rs","const FAST: i64 = 83;","const FAST: i64 = 55;"),
-+ ("app/src/bar/flat.rs","const LINE: i64 = 167;","const LINE: i64 = 110;"),
-+ ("app/src/bar/aero.rs","const LIT: i64 = 250;","const LIT: i64 = 170;"),
-+ ("app/src/bar/aero.rs","const FAST: i64 = 100;","const FAST: i64 = 65;"),
-+ ("app/src/bar/drawer.rs","const LANDS: u32 = 120;","const LANDS: u32 = 80;"),
-+ ("crates/compose/src/roll.rs","spring.SetPeriod(TimeSpan { Duration: 450_000 })?;","spring.SetPeriod(TimeSpan { Duration: 320_000 })?;"),
-+]: patch(path, old, new)
-+
-+# ---------- network widget fix (both() required BOTH directions) ----------
-+patch("app/src/bar/load.rs","""    Some((at, [rate(Load::Down)?, rate(Load::Up)?]))""",
-+"""    // One direction alone is shown too (other at 0): Down-only/Up-only used to blank the network widget.
-+    Some((at, [rate(Load::Down).unwrap_or_default(), rate(Load::Up).unwrap_or_default()]))""")
-+patch("app/src/bar/load.rs","""        assert_eq!((of(&[(Load::Cpu, 5), (Load::Down, 2_000)]), of(&[(Load::Up, 2)]), of(&[])), (None, None, None));""",
-+"""        assert_eq!(of(&[(Load::Cpu, 5), (Load::Down, 2_000)]), Some((1, ["2 KB/s".to_string(), "0 KB/s".to_string()])));
-+        assert_eq!(of(&[]), None);""")
-+# NIC fallback when no adapter has the hardware bit (some Wi-Fi/USB adapters)
-+patch("crates/platform/src/load.rs","""        let real = rows.iter().filter(|r| r.InterfaceAndOperStatusFlags._bitfield & 1 == 1).map(Nic::of).collect();""",
-+"""        let mut real: Vec<Nic> = rows.iter().filter(|r| r.InterfaceAndOperStatusFlags._bitfield & 1 == 1).map(Nic::of).collect();
-+        if real.is_empty() { real = rows.iter().map(Nic::of).collect(); } // fallback: no hw-bit adapter (some Wi-Fi/USB)""")
-+
-+# ---------- disk usage in widgets by default ----------
-+patch("crates/core/src/settings.rs","load_values: vec![Load::Cpu, Load::Ram],","load_values: vec![Load::Cpu, Load::Ram, Load::Disk],")
-+
-+# ---------- Windows 10 glass like Islands ----------
-+patch("app/src/bar/skin.rs","""            blurs: true,
-+            ground: plain(Tint::Bar, WHITE),""",
-+"""            blurs: true,
-+            // Glass like Islands: translucent blurred sheet, rounded, not the old opaque black slab.
-+            ground: Stuff { tint: Tint::Plain(Color { A: 168, R: 0x10, G: 0x10, B: 0x10 }), coat: None, round: 10.0, ink: WHITE },""")
-+patch("app/src/bar/skin.rs","""            lines: [2.0, 20.0],
-+            gap: 0.0,""","""            lines: [2.0, 20.0],
-+            gap: 6.0,""")
-+
-+# ---------- flat layout: lang span between signs and clock ----------
-+patch("crates/core/src/flat.rs","""    /// How wide the clock's words are, px.
-+    pub clock: f32,""","""    /// How wide the clock's words are, px.
-+    pub clock: f32,
-+    /// How wide the input-language sign is, px (0: no sign).
-+    pub lang: f32,""")
-+patch("crates/core/src/flat.rs","""    pub tray: Span,
-+    pub signs: Span,
-+    pub clock: Span,""","""    pub tray: Span,
-+    pub signs: Span,
-+    /// Input-language indicator (ENG/ESP...), between system signs and clock.
-+    pub lang: Span,
-+    pub clock: Span,""")
-+patch("crates/core/src/flat.rs","""        let clock = take(p.clock + 2.0 * px(self.beside));""",
-+"""        let clock = take(p.clock + 2.0 * px(self.beside));
-+        let lang = if p.lang > 0.0 { take(px(self.beside) + p.lang) } else { Span::default() };""")
-+patch("crates/core/src/flat.rs","""        Row { start: Span { x: 0.0, w: px(self.start) }, apps, each, rows, arrows, widgets, tray, signs, clock, notes, strip }""",
-+"""        Row { start: Span { x: 0.0, w: px(self.start) }, apps, each, rows, arrows, widgets, tray, signs, lang, clock, notes, strip }""")
-+patch("crates/core/src/flat.rs","""    const MAIN: Parts = Parts { width: 1920.0, scale: 1.0, apps: 5, widgets: [0.0; WIDGETS], tray: 4, signs: 3, clock: 60.0, main: true };""",
-+"""    const MAIN: Parts = Parts { width: 1920.0, scale: 1.0, apps: 5, widgets: [0.0; WIDGETS], tray: 4, signs: 3, clock: 60.0, lang: 0.0, main: true };""")
-+
-+# ---------- Hit::Lang ----------
-+patch("app/src/bar.rs","""    Flyout,
-+    Clock,
-+}""","""    Flyout,
-+    Clock,
-+    /// Input-language sign on a flat (Windows 10) bar: click cycles keyboard language.
-+    Lang,
-+}""")
-+
-+# ---------- Flat struct / construction / parts / span / hit / lay ----------
-+patch("app/src/bar/flat.rs","""    /// The clock's two lines, and how wide it is.
-+    pub says: [String; 2],
-+    pub clock: f32,""","""    /// The clock's two lines, and how wide it is.
-+    pub says: [String; 2],
-+    pub clock: f32,
-+    /// Input-language sign surface + last text/width (Windows 10 bar only).
-+    pub lang: Option<Surface>,
-+    pub lang_said: String,
-+    pub lang_wide: f32,""")
-+patch("app/src/bar/flat.rs","""        let row = skin.sizes.row(Parts { width, scale, apps: 0, widgets: [0.0; flat::WIDGETS], tray: 0, signs: 0, clock: 0.0, main });""",
-+"""        let row = skin.sizes.row(Parts { width, scale, apps: 0, widgets: [0.0; flat::WIDGETS], tray: 0, signs: 0, clock: 0.0, lang: 0.0, main });""")
-+patch("app/src/bar/flat.rs","""        Ok(Flat { skin, ground, shade, aero, rows, colours, washes, turn: 0, lit: (None, false), out, from: None, start, _lines: lines, noted: Cell::new(row.notes.x), notes, some: false, glyph, arrow, word, says: Default::default(), clock: 0.0, icons: Vec::new(), flyout: None, main })""",
-+"""        let lang = if main && skin.look == lumbak_core::settings::Look::Windows10 { let s = Surface::new(painter, 1, h as u32)?; ground.hold(s.visual())?; Some(s) } else { None };
-+        Ok(Flat { skin, ground, shade, aero, rows, colours, washes, turn: 0, lit: (None, false), out, from: None, start, _lines: lines, noted: Cell::new(row.notes.x), notes, some: false, glyph, arrow, word, says: Default::default(), clock: 0.0, lang, lang_said: String::new(), lang_wide: 0.0, icons: Vec::new(), flyout: None, main })""")
-+patch("app/src/bar/flat.rs","""            clock: f.clock,
-+            main: f.main,""","""            clock: f.clock,
-+            lang: f.lang_wide,
-+            main: f.main,""")
-+patch("app/src/bar/flat.rs","""            Hit::Clock => row.clock,""","""            Hit::Lang => row.lang,
-+            Hit::Clock => row.clock,""")
-+patch("app/src/bar/flat.rs","""        match x {
-+            _ if x < 0.0 => None,""","""        match x {
-+            _ if x < 0.0 => None,
-+            _ if row.lang.has(x) && row.lang.w > 0.0 => Some(Hit::Lang),""")
-+patch("app/src/bar/flat.rs","""        let x = self.row(f).notes.x;
-+        if f.noted.replace(x) != x {""","""        let row = self.row(f);
-+        if let Some(s) = &f.lang {
-+            let _ = s.visual().SetOpacity(if row.lang.w > 0.0 { 1.0 } else { 0.0 });
-+            let _ = self.glide(s, row.lang.x + (row.lang.w - f.lang_wide) / 2.0, 0.0);
-+        }
-+        let x = row.notes.x;
-+        if f.noted.replace(x) != x {""")
-+
-+# tell_lang: borrow-safe (compute sizes before borrowing flat; drop borrow before lay)
-+patch("app/src/bar/flat.rs","""    /// The clock's two lines: the time and the day under it, each in the middle of the other.
-+    pub(super) fn tell_flat(&mut self) -> Result<()> {
-+        let now = clock(self.chosen.clock_seconds);""","""    /// The input-language sign (Windows 10 bar): ENG/ESP/... beside the clock. Clicking it cycles.
-+    pub fn tell_lang(&mut self) -> Result<()> {
-+        let sign = lumbak_platform::keys::language_sign();
-+        let high = self.px(HEIGHT);
-+        let grows = {
-+            let Some(f) = &mut self.flat else { return Ok(()) };
-+            if f.lang.is_none() || sign == f.lang_said { return Ok(()); }
-+            let wide = f.word.measure(&sign)?.0.ceil();
-+            if let Some(surface) = &f.lang {
-+                surface.resize(wide.max(1.0) as u32, high as u32)?;
-+                let word = &f.word;
-+                surface.paint(|dc| {
-+                    let (w, h) = word.measure(&sign)?;
-+                    word.draw(dc, &sign, ((wide - w) / 2.0).round(), ((high - h) / 2.0).round(), f32::MAX)
-+                })?;
-+            }
-+            let grows = (wide - f.lang_wide).abs() > 0.5;
-+            f.lang_said = sign;
-+            f.lang_wide = wide;
-+            grows
-+        };
-+        if grows { self.lay() } else { Ok(()) }
-+    }
-+
-+    /// The clock's two lines: the time and the day under it, each in the middle of the other.
-+    pub(super) fn tell_flat(&mut self) -> Result<()> {
-+        self.tell_lang()?;
-+        let now = clock(self.chosen.clock_seconds);""")
-+
-+# ---------- platform: language helpers ----------
-+patch("crates/platform/src/keys.rs","""fn layout() -> HKL {
-+    unsafe { GetKeyboardLayout(GetWindowThreadProcessId(front(), None)) }
-+}""","""fn layout() -> HKL {
-+    unsafe { GetKeyboardLayout(GetWindowThreadProcessId(front(), None)) }
-+}
-+
-+unsafe extern "system" {
-+    fn GetKeyboardLayoutList(n_cls: i32, lp_list: *mut isize) -> i32;
-+    fn ActivateKeyboardLayout(hkl: isize, flags: u32) -> isize;
-+}
-+
-+/// Short sign for a primary language id: ENG, ESP, FRA...
-+fn sign_of(lang: u16) -> Option<&'static str> {
-+    Some(match lang & 0x3FF {
-+        0x01 => "ARA", 0x02 => "BUL", 0x04 => "CHS", 0x05 => "CZE", 0x06 => "DAN", 0x07 => "DEU",
-+        0x09 => "ENG", 0x0A => "ESP", 0x0B => "FIN", 0x0C => "FRA", 0x0D => "HEB", 0x0E => "HUN",
-+        0x0F => "ISL", 0x10 => "ITA", 0x11 => "JPN", 0x12 => "KOR", 0x13 => "NLD", 0x14 => "NOR",
-+        0x15 => "POL", 0x16 => "PTB", 0x17 => "LAV", 0x19 => "RUS", 0x1A => "HRV", 0x1B => "SLK",
-+        0x1D => "SWE", 0x1E => "THA", 0x1F => "TUR", 0x20 => "LIT", 0x21 => "IND", 0x22 => "UKR",
-+        0x24 => "SLV", 0x26 => "EST", 0x2A => "VIE", _ => return None,
-+    })
-+}
-+
-+/// The keyboard in front's language sign ("ENG", ...), or an em dash if unknown.
-+pub fn language_sign() -> String {
-+    let lang = (layout().0 as isize & 0xFFFF) as u16;
-+    sign_of(lang).unwrap_or("\\u{2014}").to_string()
-+}
-+
-+/// Cycle to the next installed input language for the window in front; None if only one installed.
-+pub fn cycle_language() -> Option<String> {
-+    let mut list = [0isize; 16];
-+    let n = unsafe { GetKeyboardLayoutList(16, list.as_mut_ptr()) }.max(0) as usize;
-+    if n < 2 { return None; }
-+    let cur = layout().0 as isize;
-+    let at = list[..n].iter().position(|h| *h == cur).map(|i| (i + 1) % n).unwrap_or(0);
-+    let next = list[at];
-+    let _ = unsafe { ActivateKeyboardLayout(next, 0) };
-+    Some(sign_of((next & 0xFFFF) as u16).unwrap_or("\\u{2014}").to_string())
-+}""")
-+
-+# ---------- main.rs: tooltip + click + hover ----------
-+patch("app/src/main.rs","""                        Some(Hit::Clock) => (today(), None),""","""                        Some(Hit::Clock) => (today(), None),
-+                        Some(Hit::Lang) => (say("Keyboard language - click to change", "Idioma del teclado - clic para cambiar").to_string(), None),""")
-+patch("app/src/main.rs","""                            // The tray's arrow, and what is in its drawer, which stays for a second click.
-+                            Some(Hit::Arrow) => {""","""                            // The language sign: cycle the keyboard language of the window in front.
-+                            Some(Hit::Lang) => {
-+                                if !trial { let _ = lumbak_platform::keys::cycle_language(); }
-+                                bars[i].tell_lang()?;
-+                                clicks.dismiss();
-+                                continue;
-+                            }
-+                            // The tray's arrow, and what is in its drawer, which stays for a second click.
-+                            Some(Hit::Arrow) => {""")
-+patch("app/src/main.rs","""Some(at @ (Hit::Tray(_) | Hit::Arrow | Hit::System | Hit::Clock | Hit::Start | Hit::Sign(_) | Hit::Notes | Hit::Desktop | Hit::Tasks | Hit::Again | Hit::Bluetooth | Hit::Talk(_) | Hit::Home(_) | Hit::Widget(Widget::Lumbi))) if bars[i].tells(at)""","""Some(at @ (Hit::Tray(_) | Hit::Arrow | Hit::System | Hit::Clock | Hit::Lang | Hit::Start | Hit::Sign(_) | Hit::Notes | Hit::Desktop | Hit::Tasks | Hit::Again | Hit::Bluetooth | Hit::Talk(_) | Hit::Home(_) | Hit::Widget(Widget::Lumbi))) if bars[i].tells(at)""")
-+
-+pathlib.Path("WINDOWS_EXE.md").write_text("""# Building lumbak.exe (Windows)
-+
-+This app targets Windows.
-+
-+## On Windows (MSVC)
-+
-+1. Install Rust: `winget install Rustlang.Rustup`, restart the terminal.
-+2. `rustup default stable-x86_64-pc-windows-msvc`
-+3. `cargo build --release -p lumbak`
-+4. Executable: `target\\release\\lumbak.exe` - run it; it installs itself for your user (no admin).
-+
-+Or push to a GitHub fork: `.github/workflows/build.yml` builds `lumbak_<version>_x64-setup.exe` on `windows-latest` and publishes a nightly release. Unsigned (SmartScreen: *More info -> Run again*), like upstream.
-+
-+## Cross-compiling from Linux (MinGW, GNU target)
-+
-+Install the MinGW linker and the Rust GNU Windows target:
-+
-+    sudo apt-get install -y gcc-mingw-w64-x86-64
-+    rustup target add x86_64-pc-windows-gnu
-+
-+Build (the resource script handles GNU ld via windres automatically):
-+
-+    CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc \
-+      cargo build --release --target x86_64-pc-windows-gnu -p lumbak
-+
-+The executable is `target/x86_64-pc-windows-gnu/release/lumbak.exe` (64-bit, only system DLLs).
-+On a low-memory machine build without LTO: set `CARGO_PROFILE_RELEASE_LTO=false`,
-+`CARGO_PROFILE_RELEASE_OPT_LEVEL=1`, `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=256`,
-+`CARGO_PROFILE_RELEASE_DEBUG=0`, `CARGO_PROFILE_RELEASE_STRIP=symbols`, `CARGO_BUILD_JOBS=1`,
-+and add swap if possible (the `windows` crate needs a lot of RAM to compile).
-+""", encoding='utf-8')
-+
-+
-+# ---------- cross-compile fixes (needed for x86_64-pc-windows-gnu on Linux; harmless on Windows MSVC) ----------
-+patch("app/src/main.rs",
-+"Some(Hit::Lumbi(_) | Hit::Notes | Hit::Sign(_) | Hit::Peek(_) | Hit::Home(_) | Hit::Again | Hit::Page(_) | Hit::Found(_) | Hit::Arrow | Hit::Drawer | Hit::Inside(_) | Hit::Head | Hit::Folder | Hit::Flyout) => {}",
-+"Some(Hit::Lumbi(_) | Hit::Notes | Hit::Lang | Hit::Sign(_) | Hit::Peek(_) | Hit::Home(_) | Hit::Again | Hit::Page(_) | Hit::Found(_) | Hit::Arrow | Hit::Drawer | Hit::Inside(_) | Hit::Head | Hit::Folder | Hit::Flyout) => {}")
-+
-+patch("app/build.rs", r'''    let out = format!("{}\\lumbak.res", of("OUT_DIR"));
-+    std::fs::write(&out, res).expect("the build's own folder can be written");
-+    println!("cargo:rustc-link-arg-bins={out}");''', r'''    let res_path = std::path::Path::new(&of("OUT_DIR")).join("lumbak.res");
-+    std::fs::write(&res_path, res).expect("the build's own folder can be written");
-+    // MSVC's link.exe takes the .res as it is; GNU ld needs a COFF object, which windres makes of it.
-+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
-+        let obj = res_path.with_extension("o");
-+        let mut windres = None;
-+        for tool in ["x86_64-w64-mingw32-windres", "windres"] {
-+            if std::process::Command::new(tool).arg("-i").arg(&res_path).arg("-o").arg(&obj).arg("-O").arg("coff").status().map(|s| s.success()).unwrap_or(false) {
-+                windres = Some(obj.clone());
-+                break;
-+            }
-+        }
-+        let linked = windres.expect("windres compiles lumbak.res to a COFF object");
-+        println!("cargo:rustc-link-arg-bins={}", linked.display());
-+    } else {
-+        println!("cargo:rustc-link-arg-bins={}", res_path.display());
-+    }''')
-+
-+print("ALL PATCHES APPLIED")
+diff --git a/app/src/signs.rs b/app/src/signs.rs
+index fd0510e..5f657d6 100644
+--- a/app/src/signs.rs
++++ b/app/src/signs.rs
+@@ -37,6 +37,7 @@ pub fn sign(bars: &mut [Bar], painter: &Painter, system: &str, state: &mut State
+             }
+             signs
+         });
++        bar.set_tray_arrow(state.tray_arrow);
+         bar.sign(painter, signs, system)?;
+     }
+     Ok(known)
+@@ -47,6 +48,7 @@ pub fn moved(state: &mut State, known: &[Known], dropped: &Stowed, data: &std::p
+     let id = |key: &str| known.iter().find(|k| k.key == key).map(|k| &k.id[..]);
+     let Some(one) = id(&dropped.key) else { return };
+     drawer::put(state, one, dropped.away, dropped.before.as_deref().and_then(id));
++    state.tray_arrow = dropped.split.min(state.tray_shown.len());
+     if faked() {
+         return eprintln!("  kept: on the bar {:?}, away {:?}", state.tray_shown, state.tray_hidden);
+     }
 diff --git a/crates/compose/src/glass.rs b/crates/compose/src/glass.rs
 index 789530d..085c9f6 100644
 --- a/crates/compose/src/glass.rs
@@ -626,6 +1164,135 @@ index 9b704f9..eb0975d 100644
          self.visual.StartAnimation(self.way(), &spring)
      }
  
+diff --git a/crates/core/src/drawer.rs b/crates/core/src/drawer.rs
+index ff4751a..57319a5 100644
+--- a/crates/core/src/drawer.rs
++++ b/crates/core/src/drawer.rs
+@@ -1,6 +1,7 @@
+ //! The tray's icons: which show on the bar and which are kept away in its drawer, the order of both, and
+ //! where one that is dragged lands. The two lists are the user's ([`State::tray_shown`] and
+-//! [`State::tray_hidden`]): they name icons that aren't there now too, which come back to their place.
++//! [`State::tray_hidden`]): they name icons that aren't there now too, which come back to their place. The
++//! arrow is a place among the bar's own: [`State::tray_arrow`] says how many go before it.
+ use crate::state::State;
+ 
+ /// How many icons to a row of the drawer.
+@@ -43,14 +44,64 @@ pub fn sort(s: &State, ids: &[&str]) -> [Vec<usize>; 2] {
+     })
+ }
+ 
+-/// The user put `id` in the drawer (`away`) or on the bar, before that other one or last.
++/// The user put `id` in the drawer (`away`) or on the bar, before that other one or last. An icon that was on
++/// the bar and no longer is leaves the count of those before the arrow; one put there goes before the arrow if it
++/// was dropped among those, and after it if not (`before` names one of them).
+ pub fn put(s: &mut State, id: &str, away: bool, before: Option<&str>) {
++    let was = find(&s.tray_shown, id);
++    let arrow = s.tray_arrow.min(s.tray_shown.len());
++    s.tray_arrow = arrow - was.is_some_and(|t| t < arrow) as usize;
+     for list in [&mut s.tray_shown, &mut s.tray_hidden] {
+         list.retain(|x| !x.eq_ignore_ascii_case(id));
+     }
+     let list = if away { &mut s.tray_hidden } else { &mut s.tray_shown };
+     let at = before.and_then(|b| find(list, b)).unwrap_or(list.len());
+     list.insert(at, id.to_string());
++    if !away && at < s.tray_arrow {
++        s.tray_arrow += 1;
++    }
++}
++
++/// How many icons of the bar go before the arrow: those the user left there, less the one in the hand if it was
++/// one of them, plus the room it makes if it would land there. (`taken`, `hole`: the icon in the hand and where it
++/// would land among the others, as `slot` takes them.)
++pub fn arrow_at(split: usize, shown: usize, gap: (Option<usize>, Option<usize>)) -> usize {
++    let (taken, hole) = gap;
++    let before = split.min(shown) - taken.is_some_and(|t| t < split.min(shown)) as usize;
++    before + hole.is_some_and(|h| h < before) as usize
++}
++
++/// Where icon `i` of the bar's group is among the cells of the tray, the arrow taking one of them (`out`: it is
++/// there). `arrow` is where it is, of [`arrow_at`]. None: `i` is the one in the hand.
++pub fn past_arrow(i: usize, taken: Option<usize>, hole: Option<usize>, out: bool, arrow: usize) -> Option<usize> {
++    let n = slot(i, taken, hole)?;
++    Some(if out && n >= arrow { n + 1 } else { n })
++}
++
++/// The cell the arrow takes among those of the tray: `arrow` of [`arrow_at`], or none while it is not there.
++pub fn arrow_cell(out: bool, arrow: usize) -> Option<usize> {
++    out.then_some(arrow)
++}
++
++/// The icon of the bar's group at cell `cell` of the tray, counting the arrow; None: the arrow's cell, or past them.
++pub fn at_cell(cell: usize, out: bool, arrow: usize, others: usize) -> Option<usize> {
++    if !out {
++        return (cell < others).then_some(cell);
++    }
++    match cell.cmp(&arrow) {
++        std::cmp::Ordering::Less => Some(cell),
++        std::cmp::Ordering::Equal => None,
++        std::cmp::Ordering::Greater => (cell - 1 < others).then_some(cell - 1),
++    }
++}
++
++/// Where an icon let go over cell `cell` of the bar's tray lands among the others: over the arrow is after it.
++pub fn landing_bar(cell: usize, out: bool, arrow: usize, others: usize) -> usize {
++    let at = match out && cell > arrow {
++        true => cell - 1,
++        false => cell,
++    };
++    at.min(others)
+ }
+ 
+ /// Where icon `i` of a group goes while one of them is in the user's hand (`taken`) and the others make room
+@@ -123,6 +174,49 @@ mod tests {
+         assert_eq!(s, state(&["b"], &["c", "a", "d"]));
+     }
+ 
++    #[test]
++    fn the_arrow_keeps_its_icons_as_others_come_and_go() {
++        // a, b | arrow | c: two before it.
++        let mut s = State { tray_arrow: 2, ..state(&["a", "b", "c"], &["d"]) };
++        put(&mut s, "d", false, Some("c"));
++        assert_eq!((s.tray_shown.as_slice(), s.tray_arrow), (&["a".to_string(), "b".to_string(), "d".to_string(), "c".to_string()][..], 2));
++        put(&mut s, "d", false, Some("a"));
++        assert_eq!((s.tray_shown[0].as_str(), s.tray_arrow), ("d", 3));
++        put(&mut s, "b", false, None);
++        assert_eq!((s.tray_shown.last().map(String::as_str), s.tray_arrow), (Some("b"), 2));
++        put(&mut s, "d", true, None);
++        assert_eq!((s.tray_shown.as_slice(), s.tray_arrow), (&["a".to_string(), "c".to_string(), "b".to_string()][..], 1));
++        // One from the drawer goes before the arrow only if dropped among those before it.
++        put(&mut s, "d", false, Some("a"));
++        assert_eq!(s.tray_arrow, 2);
++        put(&mut s, "d", true, None);
++        put(&mut s, "d", false, Some("c"));
++        assert_eq!(s.tray_arrow, 1);
++    }
++
++    #[test]
++    fn the_arrow_sits_among_the_icons_and_the_one_in_the_hand_makes_room() {
++        // a, b | arrow | c, d
++        assert_eq!((arrow_at(2, 4, (None, None)), arrow_cell(true, arrow_at(2, 4, (None, None)))), (2, Some(2)));
++        assert_eq!(arrow_cell(false, 2), None);
++        // (The arrow is not there: cells are only the icons'.)
++        assert_eq!([at_cell(0, false, 2, 3), at_cell(2, false, 2, 3), at_cell(3, false, 2, 3)], [Some(0), Some(2), None]);
++        // Cells with the arrow: a, b, arrow, c, d.
++        assert_eq!((0..5).map(|c| at_cell(c, true, 2, 4)).collect::<Vec<_>>(), [Some(0), Some(1), None, Some(2), Some(3)]);
++        assert_eq!([landing_bar(0, true, 2, 4), landing_bar(2, true, 2, 4), landing_bar(3, true, 2, 4), landing_bar(4, true, 2, 4), landing_bar(9, true, 2, 4)], [0, 2, 2, 3, 4]);
++        assert_eq!(landing_bar(2, false, 2, 4), 2);
++        // c (at 2) in the hand, over where a is: the hole is first, a and b after it, the arrow after b.
++        let cells = |(taken, hole): (Option<usize>, Option<usize>)| {
++            let arrow = arrow_at(2, 4, (taken, hole));
++            (arrow, (0..4).map(|i| past_arrow(i, taken, hole, true, arrow)).collect::<Vec<_>>())
++        };
++        assert_eq!(cells((Some(2), Some(0))), (3, [Some(1), Some(2), None, Some(4)]));
++        // The first after the arrow, over its own place: nothing moves, the arrow neither (and the hole is after it).
++        assert_eq!(cells((Some(2), Some(2))), (2, [Some(0), Some(1), None, Some(4)]));
++        // From the drawer, over the first of the bar's: it goes before a, and the arrow after b.
++        assert_eq!(cells((None, Some(0))), (3, [Some(1), Some(2), Some(4), Some(5)]));
++    }
++
+     #[test]
+     fn put_on_the_bar_past_the_last() {
+         let mut s = state(&["a", "b"], &["c"]);
 diff --git a/crates/core/src/flat.rs b/crates/core/src/flat.rs
 index c7bd578..d6d2c11 100644
 --- a/crates/core/src/flat.rs
@@ -674,6 +1341,157 @@ index c7bd578..d6d2c11 100644
  
      fn span(x: f32, w: f32) -> Span {
          Span { x, w }
+diff --git a/crates/core/src/load.rs b/crates/core/src/load.rs
+index d0f3a4c..647dd79 100644
+--- a/crates/core/src/load.rs
++++ b/crates/core/src/load.rs
+@@ -13,7 +13,7 @@ const LATE: usize = 3;
+ pub const VALUES: usize = Load::ALL.len();
+ 
+ /// Each of 100, or in bytes per second (`Load::is_rate`), in the order of `Load::ALL`. None: not read, or this PC has no
+-/// such thing; and the disk, always: its numbers are its drives' (`Drives`).
++/// such thing; and the disk, always: how busy each drive is is told by its place in `Drives` (`tell_busy`).
+ pub type Now = [Option<u32>; VALUES];
+ 
+ /// A drive and its bytes.
+@@ -35,6 +35,8 @@ impl Drive {
+ // ponytail: from the ninth on they are left out; more would not fit on the pill, nor their rows in the panel.
+ pub const DRIVES: usize = 8;
+ pub type Drives = [Option<Drive>; DRIVES];
++/// How busy each of those drives is, of 100, by its place in `Drives`. None: not read yet, or this PC won't say.
++pub type DriveBusy = [Option<u32>; DRIVES];
+ 
+ /// The first of `found`, as many as are told. (Those past them are not even asked for.)
+ pub fn drives(found: impl Iterator<Item = Drive>) -> Drives {
+@@ -90,13 +92,16 @@ pub struct History {
+     at: Duration,
+     /// The drives the last time they were read: only the last, there is no line of them.
+     pub drives: Drives,
++    /// How busy each drive of `drives` has been, oldest first, and when the last was told.
++    busy: [[Option<u32>; STEPS]; DRIVES],
++    busy_at: Duration,
+     /// How hot those that say it are: read only while somebody looks at the panel, so there is no line of them either.
+     pub heats: Vec<(Thing, Heat)>,
+ }
+ 
+ impl Default for History {
+     fn default() -> Self {
+-        History { steps: [[None; VALUES]; STEPS], at: Duration::ZERO, drives: Drives::default(), heats: Vec::new() }
++        History { steps: [[None; VALUES]; STEPS], at: Duration::ZERO, drives: Drives::default(), busy: [[None; STEPS]; DRIVES], busy_at: Duration::ZERO, heats: Vec::new() }
+     }
+ }
+ 
+@@ -112,11 +117,38 @@ impl History {
+         self.steps[STEPS - 1] = now;
+     }
+ 
++    /// How busy each drive is at `at`, by its place in `drives`. Told beside [`History::tell`], the same go for
++    /// both and the two lines stay in step.
++    pub fn tell_busy(&mut self, at: Duration, now: DriveBusy) {
++        let gone = (at.saturating_sub(self.busy_at).as_secs_f32() / STEP.as_secs_f32()).round() as usize;
++        self.busy_at = at;
++        for (row, value) in self.busy.iter_mut().zip(now) {
++            row.rotate_left(gone.min(STEPS));
++            let missed = &mut row[STEPS - gone.clamp(1, STEPS)..];
++            missed.fill(if gone > LATE { None } else { value });
++            row[STEPS - 1] = value;
++        }
++    }
++
+     /// One thing's numbers, oldest first.
+     pub fn of(&self, what: Load) -> impl ExactSizeIterator<Item = Option<u32>> {
+         self.steps.iter().map(move |step| step[what as usize])
+     }
+ 
++    /// The same of a drive's busy time, or of a value.
++    pub fn of_thing(&self, what: Thing) -> Box<dyn ExactSizeIterator<Item = Option<u32>> + '_> {
++        let at = (what.load == Load::Disk).then(|| what.drive.and_then(|letter| self.drives.iter().position(|d| d.as_ref().is_some_and(|d| d.letter == letter)))).flatten();
++        match at {
++            Some(n) => Box::new(self.busy[n].iter().copied()),
++            None => Box::new(self.of(what.load)),
++        }
++    }
++
++    /// The most a thing has been, of what is remembered.
++    pub fn highest_thing(&self, what: Thing) -> Option<u32> {
++        self.of_thing(what).flatten().max()
++    }
++
+     /// The most it has been, of what is remembered.
+     pub fn highest(&self, what: Load) -> Option<u32> {
+         self.of(what).flatten().max()
+@@ -131,12 +163,13 @@ impl History {
+         self.steps[STEPS - 1]
+     }
+ 
+-    /// What there is to tell of `values` now, in that order: the disk is each of its drives.
++    /// What there is to tell of `values` now, in that order: the disk is each of its drives that says how busy it is.
+     pub fn told(&self, values: &[Load]) -> Vec<(Thing, u32)> {
+         let (now, mut told) = (self.last(), Vec::new());
+         for &load in values {
+             if load == Load::Disk {
+-                told.extend(self.drives.iter().flatten().map(|d| (Thing { load, drive: Some(d.letter) }, d.used())));
++                let busy = self.drives.iter().zip(self.busy.iter()).filter_map(|(drive, row)| Some((Thing { load, drive: Some(drive.as_ref()?.letter) }, row[STEPS - 1]?)));
++                told.extend(busy);
+             } else {
+                 told.extend(now[load as usize].map(|v| (Thing { load, drive: None }, v)));
+             }
+@@ -234,11 +267,33 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn the_disk_is_told_as_its_drives_in_its_place() {
++    fn the_disk_is_told_as_how_busy_each_of_its_drives_is_in_its_place() {
+         let mut h = told(&[(2000, 7)]);
+         h.drives = drives("CE".chars().map(drive));
++        h.tell_busy(Duration::from_millis(2000), [Some(12), Some(80), None, None, None, None, None, None]);
+         let said = h.told(&[Load::Gpu, Load::Disk, Load::Cpu]);
+-        assert_eq!(said.iter().map(|(t, v)| (t.load, t.drive, *v)).collect::<Vec<_>>(), [(Load::Disk, Some('C'), 75), (Load::Disk, Some('E'), 75), (Load::Cpu, None, 7)]);
++        assert_eq!(said.iter().map(|(t, v)| (t.load, t.drive, *v)).collect::<Vec<_>>(), [(Load::Disk, Some('C'), 12), (Load::Disk, Some('E'), 80), (Load::Cpu, None, 7)]);
++        // A drive that says nothing (none, or not read) is not told; its line is its own.
++        h.tell_busy(Duration::from_millis(4000), [Some(30), None, None, None, None, None, None, None]);
++        assert_eq!(h.told(&[Load::Disk]).iter().map(|(t, v)| (t.drive, *v)).collect::<Vec<_>>(), [(Some('C'), 30)]);
++    }
++
++    #[test]
++    fn a_drives_busy_line_is_kept_like_its_other_values() {
++        let mut h = History::default();
++        for n in 1..=60u64 {
++            let mut now = Now::default();
++            now[Load::Cpu as usize] = Some(n as u32);
++            let step = Duration::from_secs(2 * n);
++            h.tell(step, now);
++            h.tell_busy(step, [Some((n * 3) as u32 % 100), None, None, None, None, None, None, None]);
++        }
++        h.drives = drives("C".chars().map(drive));
++        let thing = Thing { load: Load::Disk, drive: Some('C') };
++        let line: Vec<_> = h.of_thing(thing).skip(STEPS - 3).collect();
++        assert_eq!((line.as_slice(), h.highest_thing(thing)), (&[Some(74), Some(77), Some(80)][..], Some(99)));
++        let cpu = Thing { load: Load::Cpu, drive: None };
++        assert_eq!((h.of_thing(cpu).last().flatten(), h.highest_thing(cpu)), (Some(60), Some(60)));
+     }
+ 
+     #[test]
+diff --git a/crates/core/src/migrate.rs b/crates/core/src/migrate.rs
+index 4c369cd..d459df6 100644
+--- a/crates/core/src/migrate.rs
++++ b/crates/core/src/migrate.rs
+@@ -562,13 +562,13 @@ fn widgets(old: &Fields, s: &mut Settings) -> usize {
+         let shown = opts.get("show").map(names).unwrap_or_else(|| ["cpu", "ram", "gpu"].map(String::from).into());
+         let mut values = Vec::new();
+         for value in shown {
+-            // ("disk" was how busy it is; the space on it, which is what we tell, was another.)
++            // ("disk" and "diskSpace" both show how busy the disk is now; v1's space figure has no place left.)
+             values.extend_from_slice(match &*value {
+                 "cpu" => &[Load::Cpu],
+                 "ram" => &[Load::Ram],
+                 "gpu" => &[Load::Gpu],
+                 "gpuMem" => &[Load::Vram],
+-                "diskSpace" => &[Load::Disk],
++                "disk" | "diskSpace" => &[Load::Disk],
+                 "net" => match &*text(opts, "netDir", "down") {
+                     "up" => &[Load::Up],
+                     "total" => &[Load::Down, Load::Up],
 diff --git a/crates/core/src/settings.rs b/crates/core/src/settings.rs
 index 2e51c92..7e9b5e1 100644
 --- a/crates/core/src/settings.rs
@@ -687,11 +1505,124 @@ index 2e51c92..7e9b5e1 100644
              load_panel: Vec::new(),
              load_look: ValueLook::default(),
              load_disks: LoadDisks::default(),
+diff --git a/crates/core/src/state.rs b/crates/core/src/state.rs
+index 2ba0e03..a7570d2 100644
+--- a/crates/core/src/state.rs
++++ b/crates/core/src/state.rs
+@@ -33,6 +33,8 @@ pub struct State {
+     // ponytail: those of programs long gone stay. A limit when somebody has hundreds.
+     pub tray_shown: Vec<String>,
+     pub tray_hidden: Vec<String>,
++    /// How many of `tray_shown` go before the tray's arrow (`crate::drawer`): those after it on its other side.
++    pub tray_arrow: usize,
+     /// The icon chosen for an app: its key, and the picture's file (`crate::own_icons`).
+     pub icons: Vec<(String, String)>,
+     /// The apps left out of the look the icons are given (`crate::icon_look`): each has the one it has of its own in
+@@ -98,7 +100,7 @@ impl State {
+         let folders = t.lists("folder_").enumerate().map(|(n, apps)| Folder::from_line(about.get(n).map_or("", |line| line), apps.to_vec())).collect();
+         let start = t.list("start_pins").map(|pins| arrange(pins, &[], &[]));
+         let windows = own_icons::from_lines(t.list("windows_start").unwrap_or_default());
+-        let mut s = State { pins: list("pins"), start, windows, windows_off: list("windows_start_off"), folders, tray_shown: list("tray_shown"), tray_hidden: list("tray_hidden"), icons: own_icons::from_lines(t.list("app_icons").unwrap_or_default()), plain: list("plain_icons"), looks: own_icons::looks(t.list("icon_looks").unwrap_or_default()), tiles_unfolded: t.flag("tiles_unfolded").unwrap_or(false), calendar_folded: t.flag("calendar_folded").unwrap_or(false), update_asked: t.int("update_asked").unwrap_or(0), update_tried: t.text("update_tried").unwrap_or_default().to_string(), update_told: t.text("update_told").unwrap_or_default().to_string(), news_seen: t.text("news_seen").unwrap_or_default().to_string(), welcomed: t.flag("welcomed").unwrap_or(false), moved: t.flag("moved").unwrap_or(false), admin_told: t.flag("admin_told").unwrap_or(false), talk_muted: list("talk_muted"), float: Float::from_line(t.flag("player_free").unwrap_or(false), t.list("player_at").unwrap_or_default()) };
++        let mut s = State { pins: list("pins"), start, windows, windows_off: list("windows_start_off"), folders, tray_shown: list("tray_shown"), tray_hidden: list("tray_hidden"), tray_arrow: t.int("tray_arrow").unwrap_or(0).max(0) as usize, icons: own_icons::from_lines(t.list("app_icons").unwrap_or_default()), plain: list("plain_icons"), looks: own_icons::looks(t.list("icon_looks").unwrap_or_default()), tiles_unfolded: t.flag("tiles_unfolded").unwrap_or(false), calendar_folded: t.flag("calendar_folded").unwrap_or(false), update_asked: t.int("update_asked").unwrap_or(0), update_tried: t.text("update_tried").unwrap_or_default().to_string(), update_told: t.text("update_told").unwrap_or_default().to_string(), news_seen: t.text("news_seen").unwrap_or_default().to_string(), welcomed: t.flag("welcomed").unwrap_or(false), moved: t.flag("moved").unwrap_or(false), admin_told: t.flag("admin_told").unwrap_or(false), talk_muted: list("talk_muted"), float: Float::from_line(t.flag("player_free").unwrap_or(false), t.list("player_at").unwrap_or_default()) };
+         folders::tidy(&mut s);
+         s
+     }
+@@ -110,7 +112,7 @@ impl State {
+         all.extend(self.start.iter().map(|pins| ("start_pins", list(pins))));
+         all.extend([("windows_start", Value::List(own_icons::lines(&self.windows))), ("windows_start_off", list(&self.windows_off))]);
+         all.extend(names.iter().map(String::as_str).zip(self.folders.iter().map(|f| list(&f.apps))));
+-        all.extend([("folders", Value::List(self.folders.iter().map(Folder::line).collect())), ("tray_shown", list(&self.tray_shown)), ("tray_hidden", list(&self.tray_hidden)), ("app_icons", Value::List(own_icons::lines(&self.icons))), ("plain_icons", list(&self.plain)), ("icon_looks", Value::List(own_icons::look_lines(&self.looks))), ("tiles_unfolded", Value::Bool(self.tiles_unfolded)), ("calendar_folded", Value::Bool(self.calendar_folded)), ("update_asked", Value::Int(self.update_asked)), ("update_tried", Value::Text(self.update_tried.clone())), ("update_told", Value::Text(self.update_told.clone())), ("news_seen", Value::Text(self.news_seen.clone())), ("welcomed", Value::Bool(self.welcomed)), ("moved", Value::Bool(self.moved)), ("admin_told", Value::Bool(self.admin_told)), ("talk_muted", list(&self.talk_muted)), ("player_free", Value::Bool(self.float.on)), ("player_at", Value::List(self.float.line()))]);
++        all.extend([("folders", Value::List(self.folders.iter().map(Folder::line).collect())), ("tray_shown", list(&self.tray_shown)), ("tray_hidden", list(&self.tray_hidden)), ("tray_arrow", Value::Int(self.tray_arrow as i64)), ("app_icons", Value::List(own_icons::lines(&self.icons))), ("plain_icons", list(&self.plain)), ("icon_looks", Value::List(own_icons::look_lines(&self.looks))), ("tiles_unfolded", Value::Bool(self.tiles_unfolded)), ("calendar_folded", Value::Bool(self.calendar_folded)), ("update_asked", Value::Int(self.update_asked)), ("update_tried", Value::Text(self.update_tried.clone())), ("update_told", Value::Text(self.update_told.clone())), ("news_seen", Value::Text(self.news_seen.clone())), ("welcomed", Value::Bool(self.welcomed)), ("moved", Value::Bool(self.moved)), ("admin_told", Value::Bool(self.admin_told)), ("talk_muted", list(&self.talk_muted)), ("player_free", Value::Bool(self.float.on)), ("player_at", Value::List(self.float.line()))]);
+         store::save(dir, FILE, &all)
+     }
+ 
+diff --git a/crates/platform/src/brightness.rs b/crates/platform/src/brightness.rs
+index 5427c31..d803f0d 100644
+--- a/crates/platform/src/brightness.rs
++++ b/crates/platform/src/brightness.rs
+@@ -298,7 +298,7 @@ fn targets() -> Vec<Target> {
+ // WMI and not the documented `IOCTL_VIDEO_SET_DISPLAY_BRIGHTNESS`: that one takes only the levels the firmware lists,
+ // and Microsoft's page for it sends whoever reads it to WMI.
+ 
+-fn wmi() -> Result<IWbemServices> {
++pub(crate) fn wmi() -> Result<IWbemServices> {
+     crate::status::com();
+     unsafe {
+         let at: IWbemLocator = CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER)?;
+@@ -322,7 +322,7 @@ fn first(wmi: &IWbemServices, query: &str) -> Result<IWbemClassObject> {
+     }
+ }
+ 
+-fn value(row: &IWbemClassObject, name: PCWSTR) -> Result<VARIANT> {
++pub(crate) fn value(row: &IWbemClassObject, name: PCWSTR) -> Result<VARIANT> {
+     let mut v = VARIANT::default();
+     unsafe { row.Get(name, 0, &mut v, None, None)? };
+     Ok(v)
+diff --git a/crates/platform/src/heat.rs b/crates/platform/src/heat.rs
+index 855bc2e..249af8c 100644
+--- a/crates/platform/src/heat.rs
++++ b/crates/platform/src/heat.rs
+@@ -22,7 +22,8 @@ use windows::Win32::System::Ioctl::{
+     StorageDeviceSeekPenaltyProperty, StorageDeviceTemperatureProperty,
+ };
+ use windows::Win32::System::Power::GetDevicePowerState;
+-use windows::core::{BOOL, HSTRING};
++use windows::Win32::System::Wmi::{IWbemClassObject, WBEM_FLAG_FORWARD_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY};
++use windows::core::{BOOL, BSTR, HSTRING, w};
+ 
+ /// The card's main sensor, and from where on it slows itself down (or, if it doesn't say, the most it stands).
+ /// None: a driver that doesn't tell, or a Windows older than 1803.
+@@ -38,6 +39,36 @@ pub(crate) fn card(luid: LUID) -> Option<Heat> {
+     if told { Heat::told(degrees(now.Temperature), [most.TemperatureWarning, most.TemperatureMax].map(degrees)) } else { None }
+ }
+ 
++/// The processor, as the board's ACPI thermal zones say it: the hottest of them, in °C. None: this PC has no such
++/// zone, they say nothing, or what they say is not a believable temperature.
++///
++/// Not every board's zones follow the processor: some answer the same number for ever, whatever it does. WMI may take
++/// a moment the first time: call it from a worker thread.
++pub fn cpu() -> Option<Heat> {
++    let wmi = crate::brightness::wmi().ok()?;
++    let mut row: [Option<IWbemClassObject>; 1] = [None];
++    let mut got = 0u32;
++    let mut best: Option<i32> = None;
++    unsafe {
++        let rows = wmi.ExecQuery(&BSTR::from("WQL"), &BSTR::from("SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature"), WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY, None).ok()?;
++        loop {
++            got = 0;
++            _ = rows.Next(5000, &mut row, &mut got);
++            if got == 0 {
++                break;
++            }
++            let Some(zone) = row[0].take() else {
++                break;
++            };
++            let tenths = crate::brightness::value(&zone, w!("CurrentTemperature")).ok().and_then(|v| u32::try_from(&v).ok());
++            // (Tenths of a kelvin: 2732 is 0 °C.)
++            let now = tenths.map(|t| (t as f32 / 10.0 - 273.2).round() as i32);
++            best = best.into_iter().chain(now).max();
++        }
++    }
++    best.and_then(|now| Heat::told(now, [0, 0]))
++}
++
+ /// The disk that drive is on. None: it doesn't tell, it sleeps, or it spins.
+ ///
+ /// A disk that spins is never asked. Windows says of one that it put to sleep, but not of one that stopped by
 diff --git a/crates/platform/src/keys.rs b/crates/platform/src/keys.rs
-index 46fa521..6cbfe18 100644
+index 46fa521..8c9e922 100644
 --- a/crates/platform/src/keys.rs
 +++ b/crates/platform/src/keys.rs
-@@ -250,6 +250,41 @@ fn layout() -> HKL {
+@@ -23,7 +23,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+ use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_HIGHEST};
+ use windows::Win32::UI::Input::KeyboardAndMouse::{
+     GetAsyncKeyState, GetKeyboardLayout, HKL, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
+-    MAPVK_VK_TO_CHAR, MOD_ALT, MOD_SHIFT, MapVirtualKeyExW, RegisterHotKey, SendInput, SetFocus, UnregisterHotKey, VIRTUAL_KEY, VK_LWIN, VK_RWIN,
++    MAPVK_VK_TO_CHAR, MOD_ALT, MOD_SHIFT, MapVirtualKeyExW, RegisterHotKey, SendInput, SetFocus, UnregisterHotKey, VIRTUAL_KEY, VK_LWIN, VK_RWIN, VK_SPACE,
+ };
+ use windows::Win32::UI::WindowsAndMessaging::{
+     CallNextHookEx, CreateWindowExW, DefWindowProcW, DispatchMessageW, GetForegroundWindow, GetMessageW, GetShellWindow, GetWindowThreadProcessId, HHOOK,
+@@ -250,6 +250,62 @@ fn layout() -> HKL {
      unsafe { GetKeyboardLayout(GetWindowThreadProcessId(front(), None)) }
  }
  
@@ -718,6 +1649,27 @@ index 46fa521..6cbfe18 100644
 +    sign_of(lang).unwrap_or("\u{2014}").to_string()
 +}
 +
++/// Asks Windows to show its own language list (Win+Space) and lets the user pick: it is the switch that Windows itself
++/// draws, with every installed language in it. With two languages a tap of Space picks the other one; signed in as
++/// someone else's keys, so the switcher hook lets them through. False if there is only one language, or Windows didn't
++/// take the keys: the caller may [`cycle_language`] instead.
++pub fn choose_language() -> bool {
++    let mut list = [0isize; 16];
++    if unsafe { GetKeyboardLayoutList(16, list.as_mut_ptr()) } < 2 {
++        return false;
++    }
++    let (win, space) = (VK_LWIN.0 as u32, VK_SPACE.0 as u32);
++    let pause = || std::thread::sleep(std::time::Duration::from_millis(30));
++    if !send([(win, false)]) {
++        return false;
++    }
++    pause();
++    let typed = send([(space, false), (space, true)]);
++    pause();
++    let up = send([(win, true)]);
++    typed && up
++}
++
 +/// Cycle to the next installed input language for the window in front; None if only one installed.
 +pub fn cycle_language() -> Option<String> {
 +    let mut list = [0isize; 16];
@@ -733,11 +1685,49 @@ index 46fa521..6cbfe18 100644
  /// The letter that key types by itself there, if it types one. (What would only put an accent on the next doesn't.)
  fn types(vk: u32) -> Option<char> {
      char::from_u32(unsafe { MapVirtualKeyExW(vk, MAPVK_VK_TO_CHAR, Some(layout())) }).filter(|c| !c.is_control())
+diff --git a/crates/platform/src/lib.rs b/crates/platform/src/lib.rs
+index 9483263..8e12913 100644
+--- a/crates/platform/src/lib.rs
++++ b/crates/platform/src/lib.rs
+@@ -53,6 +53,7 @@ pub mod stream;
+ pub mod talk;
+ pub mod taskbar;
+ pub mod toast;
++pub mod tools;
+ pub mod tray;
+ pub mod update;
+ pub mod vault;
 diff --git a/crates/platform/src/load.rs b/crates/platform/src/load.rs
-index fafee77..87819f8 100644
+index fafee77..06f7caf 100644
 --- a/crates/platform/src/load.rs
 +++ b/crates/platform/src/load.rs
-@@ -459,7 +459,8 @@ fn nics() -> Vec<Nic> {
+@@ -1,5 +1,5 @@
+-//! How busy the PC is: processor, memory, graphics card, network, the space on its disks, and which programs
+-//! use it most. From v1's `sources/system.rs`, read by cheaper ways.
++//! How busy the PC is: processor, memory, graphics card, network, how busy its disks are and the space on them, and
++//! which programs use it most. From v1's `sources/system.rs`, read by cheaper ways.
+ //!
+ //! Nothing here starts by itself: no thread, no timer. Whoever shows a number asks for it, and only while it
+ //! is on screen. Rates are what happened since the [`Reader`]'s last read (or its `new`), so drop the reader when
+@@ -21,12 +21,15 @@ use windows::Wdk::Graphics::Direct3D::{
+ };
+ use windows::Wdk::System::SystemInformation::{NtQuerySystemInformation, SYSTEM_INFORMATION_CLASS};
+ use windows::Win32::Foundation::{
+-    ERROR_NOT_ENOUGH_MEMORY, ERROR_SUCCESS, FILETIME, HANDLE, LUID, STATUS_INFO_LENGTH_MISMATCH, UNICODE_STRING,
++    CloseHandle, ERROR_NOT_ENOUGH_MEMORY, ERROR_SUCCESS, FILETIME, GENERIC_READ, HANDLE, LUID, STATUS_INFO_LENGTH_MISMATCH, UNICODE_STRING,
+ };
+ use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfEntry2, GetIfTable2, MIB_IF_ROW2};
+ use windows::Win32::Storage::FileSystem::{
+-    GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW, QueryDosDeviceW,
++    CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives,
++    GetVolumeInformationW, OPEN_EXISTING, QueryDosDeviceW,
+ };
++use windows::Win32::System::IO::DeviceIoControl;
++use windows::Win32::System::Ioctl::{DISK_PERFORMANCE, IOCTL_DISK_PERFORMANCE, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS};
+ use windows::Win32::System::Performance::{
+     PERF_COUNTER_HEADER, PERF_COUNTER_IDENTIFIER, PERF_DATA_HEADER, PERF_MULTIPLE_INSTANCES, PerfAddCounters,
+     PerfCloseQueryHandle, PerfOpenQueryHandle, PerfQueryCounterData,
+@@ -459,7 +462,8 @@ fn nics() -> Vec<Nic> {
          }
          let rows = std::slice::from_raw_parts((&raw const (*table).Table).cast::<MIB_IF_ROW2>(), (*table).NumEntries as usize);
          // Bit 0: hardware. Those with no cable too: it may be plugged in before the next listing.
@@ -747,3 +1737,231 @@ index fafee77..87819f8 100644
          FreeMibTable(table.cast());
          real
      }
+@@ -492,6 +496,99 @@ pub struct Disk {
+     pub total: u64,
+ }
+ 
++/// A drive, the physical disk under it, and how long that disk had spent reading and writing (100 ns) at the read before.
++struct DiskTime {
++    letter: char,
++    disk: u32,
++    busy: u64,
++}
++
++/// How busy each drive is, as Task Manager counts it: the time the disk under the drive spent reading or writing, over
++/// the time between reads. Not how full it is.
++pub struct DiskBusy {
++    at: Instant,
++    seen: Vec<DiskTime>,
++}
++
++impl Default for DiskBusy {
++    fn default() -> Self {
++        DiskBusy::new()
++    }
++}
++
++impl DiskBusy {
++    /// Takes the time, no counts yet.
++    pub fn new() -> DiskBusy {
++        DiskBusy { at: Instant::now(), seen: Vec::new() }
++    }
++
++    /// How busy each of `letters` was since the read before, 0 to 100, in that order. None: no such drive, the disk
++    /// doesn't say, or the first read (which only takes the counts to compare with).
++    pub fn read(&mut self, letters: &[char]) -> Vec<Option<u32>> {
++        let secs = self.at.elapsed().as_secs_f64();
++        self.at = Instant::now();
++        let mut busy = Vec::with_capacity(letters.len());
++        let mut seen = Vec::with_capacity(letters.len());
++        for &letter in letters {
++            let Some(disk) = disk_of(letter) else {
++                busy.push(None);
++                continue;
++            };
++            let Some(ticks) = disk_busy(disk) else {
++                busy.push(None);
++                continue;
++            };
++            let before = self.seen.iter().find(|s| s.letter == letter && s.disk == disk).map(|s| s.busy);
++            let value = before.filter(|_| secs > 0.0).map(|before| ((ticks.saturating_sub(before) as f64 / 1e7 / secs).clamp(0.0, 1.0) * 100.0).round() as u32);
++            busy.push(value);
++            seen.push(DiskTime { letter, disk, busy: ticks });
++        }
++        self.seen = seen;
++        busy
++    }
++}
++
++struct Handle(HANDLE);
++
++impl Drop for Handle {
++    fn drop(&mut self) {
++        _ = unsafe { CloseHandle(self.0) };
++    }
++}
++
++fn open(path: &HSTRING, access: u32) -> Option<Handle> {
++    // With no rights at all many of the questions still go through; a physical disk may want read.
++    Some(Handle(unsafe { CreateFileW(path, access, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, FILE_FLAGS_AND_ATTRIBUTES(0), None) }.ok()?))
++}
++
++/// Which physical disk the drive is on (the first, should it be spread over several).
++fn disk_of(letter: char) -> Option<u32> {
++    let volume = open(&HSTRING::from(format!(r"\\.\{letter}:")), 0)?;
++    // (VOLUME_DISK_EXTENTS: the disk number and how many extents follow, each 24 bytes. Room for several.)
++    #[repr(C)]
++    struct Extents {
++        disk: u32,
++        count: u32,
++        more: [u64; 8],
++    }
++    let mut extents = Extents { disk: 0, count: 0, more: [0; 8] };
++    let mut wrote = 0u32;
++    let size = size_of_val(&extents) as u32;
++    let asked = unsafe { DeviceIoControl(volume.0, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, None, 0, Some((&raw mut extents).cast()), size, Some(&mut wrote), None) };
++    (asked.is_ok() && extents.count > 0).then_some(extents.disk)
++}
++
++/// How long the physical disk has spent reading and writing, in 100 ns. None: it won't say.
++fn disk_busy(disk: u32) -> Option<u64> {
++    let path = HSTRING::from(format!(r"\\.\PhysicalDrive{disk}"));
++    let handle = open(&path, 0).or_else(|| open(&path, GENERIC_READ.0))?;
++    let mut perf = DISK_PERFORMANCE::default();
++    let mut wrote = 0u32;
++    let size = size_of::<DISK_PERFORMANCE>() as u32;
++    let asked = unsafe { DeviceIoControl(handle.0, IOCTL_DISK_PERFORMANCE, None, 0, Some((&raw mut perf).cast()), size, Some(&mut wrote), None) };
++    (asked.is_ok() && wrote >= size).then(|| (perf.ReadTime.max(0) as u64).saturating_add(perf.WriteTime.max(0) as u64))
++}
++
+ /// The space on every fixed drive (not CDs, network drives or card readers). A disk that sleeps may be woken, which
+ /// takes seconds: call it from a worker thread.
+ pub fn disks() -> Vec<Disk> {
+diff --git a/crates/platform/src/status.rs b/crates/platform/src/status.rs
+index e3594ef..acec151 100644
+--- a/crates/platform/src/status.rs
++++ b/crates/platform/src/status.rs
+@@ -303,6 +303,14 @@ pub fn set_volume(volume: f32) {
+     }
+ }
+ 
++/// A short test sound at the output's present volume, as Windows' own volume keys make at each step.
++/// Asynchronous: it returns at once and the sound plays on the system's own thread.
++pub fn test_sound() {
++    unsafe {
++        _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(windows::Win32::UI::WindowsAndMessaging::MB_OK);
++    }
++}
++
+ /// Mute the default output, or let it sound again. Blocks, as [`sound`]; `watch` tells it.
+ pub fn toggle_mute() {
+     if let Ok(out) = enumerator().and_then(|en| output(&en)) {
+diff --git a/crates/platform/src/tools.rs b/crates/platform/src/tools.rs
+new file mode 100644
+index 0000000..37a376b
+--- /dev/null
++++ b/crates/platform/src/tools.rs
+@@ -0,0 +1,103 @@
++//! The System Tools folder of the user's Start Menu, with Device Manager and Run: the shortcuts the
++//! small button beside Start offers. The folder is read when the list is asked for, so a shortcut
++//! added to it shows without restarting; what is chosen is started as a double click would, off the
++//! calling thread (the shell may read a slow disk or wait for the program).
++use std::path::{Path, PathBuf};
++
++/// The shell folder of Windows' Run dialogue, as `explorer.exe` opens it.
++pub const RUN: &str = "shell:::{2559a1f3-21d7-11d4-bdaf-00c04f60b9f0}";
++
++/// One of them: what it is called, and what Windows starts for it.
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub struct Tool {
++    pub name: String,
++    /// A file Windows knows how to open: a `.lnk` of the Start Menu, or a `.msc`.
++    pub file: String,
++    /// What it is started with, if anything.
++    pub args: Option<String>,
++}
++
++/// Where the user's System Tools shortcuts are: `%APPDATA%\Microsoft\Windows\Start Menu\Programs\System Tools`.
++fn folder() -> Option<PathBuf> {
++    let roaming = std::env::var_os("APPDATA").map(PathBuf::from).filter(|p| p.is_absolute())?;
++    Some(roaming.join(r"Microsoft\Windows\Start Menu\Programs\System Tools"))
++}
++
++/// A program of Windows' own, by its name in System32.
++fn system32(name: &str) -> String {
++    std::env::var_os("SystemRoot")
++        .map(|root| Path::new(&root).join("System32").join(name).to_string_lossy().into_owned())
++        .unwrap_or_else(|| name.to_string())
++}
++
++/// The folder's shortcuts by name, and after them Device Manager and Run (unless the folder has them).
++pub fn system_tools() -> Vec<Tool> {
++    let mut tools: Vec<Tool> = Vec::new();
++    if let Some(dir) = folder()
++        && let Ok(entries) = std::fs::read_dir(dir)
++    {
++        for entry in entries.flatten() {
++            let path = entry.path();
++            let name = path.file_stem().and_then(|n| n.to_str()).unwrap_or_default();
++            if name.is_empty() || !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) {
++                continue;
++            }
++            if tools.iter().any(|t| t.name.eq_ignore_ascii_case(name)) {
++                continue;
++            }
++            tools.push(Tool { name: name.to_string(), file: path.to_string_lossy().into_owned(), args: None });
++        }
++    }
++    tools.sort_by_key(|t| t.name.to_lowercase());
++    // (Windows keeps them in another folder; they are asked for here all the same.)
++    let extra = [
++        ("Device Manager", system32("devmgmt.msc"), None),
++        ("Run", "explorer.exe".to_string(), Some(RUN.to_string())),
++    ];
++    for (name, file, args) in extra {
++        let there = tools.iter().any(|t| t.name.eq_ignore_ascii_case(name));
++        if !there {
++            tools.push(Tool { name: name.to_string(), file, args });
++        }
++    }
++    tools
++}
++
++/// Starts the `index`th of [`system_tools`] as a double click would. False if there is no such one.
++pub fn open(index: usize) -> bool {
++    let Some(tool) = system_tools().get(index).cloned() else { return false };
++    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
++    use windows::Win32::UI::Shell::ShellExecuteW;
++    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
++    use windows::core::{PCWSTR, w};
++    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
++    let (file, args) = (wide(&tool.file), tool.args.as_deref().map(wide));
++    std::thread::spawn(move || unsafe {
++        _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
++        let args = args.as_ref().map_or(PCWSTR::null(), |a| PCWSTR(a.as_ptr()));
++        let _ = ShellExecuteW(None, w!("open"), PCWSTR(file.as_ptr()), args, PCWSTR::null(), SW_SHOWNORMAL);
++    });
++    true
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn device_manager_and_run_are_always_offered_once() {
++        let tools = system_tools();
++        assert!(tools.iter().any(|t| t.name == "Device Manager" && t.file.ends_with("devmgmt.msc")));
++        let run = tools.iter().find(|t| t.name == "Run").expect("Run");
++        assert_eq!(run.file, "explorer.exe");
++        assert!(run.args.as_deref().is_some_and(|a| a.contains("2559a1f3")));
++        // (No name twice, however the folder is.)
++        for (i, tool) in tools.iter().enumerate() {
++            assert!(!tool.name.is_empty());
++            assert!(tools[..i].iter().all(|o| !o.name.eq_ignore_ascii_case(&tool.name)), "{} twice", tool.name);
++        }
++        // (The folder's own come first, by name.)
++        let folder = tools.iter().take_while(|t| t.name != "Device Manager" && t.name != "Run").count();
++        assert!(tools[..folder].windows(2).all(|w| w[0].name.to_lowercase() <= w[1].name.to_lowercase()));
++    }
++}
