@@ -65,7 +65,7 @@ index 0f15d8b..ed84195 100644
  
  /// What Windows shows of the file in its Properties and in Task Manager: whose it is, what it is and its version.
 diff --git a/app/src/bar.rs b/app/src/bar.rs
-index ec3a383..a4bf627 100644
+index ec3a383..1aaa649 100644
 --- a/app/src/bar.rs
 +++ b/app/src/bar.rs
 @@ -135,6 +135,8 @@ const FACE: (f32, f32, f32) = (26.0, 9.0, 10.0);
@@ -77,7 +77,16 @@ index ec3a383..a4bf627 100644
  const ICON: f32 = 22.0;
  const PAD: f32 = 4.0;
  const GAP: f32 = 8.0;
-@@ -272,6 +274,8 @@ pub enum Hit {
+@@ -153,6 +155,8 @@ const CELL: f32 = 26.0;
+ const SMALL: f32 = 16.0;
+ const SIGN: f32 = 24.0;
+ const GLYPH: f32 = 15.0;
++/// Air around the input-language sign's text, logical px.
++const LANG_AIR: f32 = 10.0;
+ 
+ /// An icon as it is asked for: of that app, so many px, and with the look the bar's have (`own_icons`) or as it is.
+ type Key = (String, u32, bool);
+@@ -272,6 +276,8 @@ pub enum Hit {
      Peek(usize),
      /// The Start menu's tile; and something in the menu, or nothing in particular.
      Start,
@@ -86,7 +95,7 @@ index ec3a383..a4bf627 100644
      Found(Option<Pick>),
      App(usize),
      /// An app of the open folder, by its place; its name, at its head; and the folder where there is nothing.
-@@ -294,6 +298,8 @@ pub enum Hit {
+@@ -294,6 +300,8 @@ pub enum Hit {
      /// In one of Windows 10's flyouts, where there is nothing.
      Flyout,
      Clock,
@@ -95,7 +104,7 @@ index ec3a383..a4bf627 100644
  }
  
  /// What is over the thing the pointer rests on: what it is in words (an app's name, the day over
-@@ -398,6 +404,8 @@ pub struct Bar {
+@@ -398,6 +406,8 @@ pub struct Bar {
      flags: [Surface; 2],
      /// The user's own picture for it, once read.
      start_own: Option<Icon>,
@@ -104,24 +113,49 @@ index ec3a383..a4bf627 100644
      /// When one last came through the other.
      signed: Option<std::time::Instant>,
      /// One per app, in their order.
-@@ -508,6 +516,7 @@ impl Bar {
+@@ -443,6 +453,11 @@ pub struct Bar {
+     flat: Option<flat::Flat>,
+     /// The one glass of our look Base.
+     base: Option<base::Base>,
++    /// Input-language sign (ENG/ESP/...), beside the clock on looks other than flat ones: its surface, last text and
++    /// its width (physical px).
++    lang: Option<Surface>,
++    lang_said: String,
++    lang_wide: f32,
+     /// The panels' glasses where they are not a pill grown, in the order of `flat::BOARDS`: made the first time each opens,
+     /// and out of sight after.
+     boards: [Option<Glass>; flat::BOARDS.len()],
+@@ -508,6 +523,10 @@ impl Bar {
          };
          let (light, held) = (light()?, light()?);
          let flags = [Surface::new(painter, 1, 1)?, Surface::new(painter, 1, 1)?];
 +        let tools = Surface::new(painter, 1, 1)?;
++        // (The language sign's width is known from the start: the status pill is born the right size.)
++        let lang = if is_flat { None } else { Some(sized(1.0, px(high))?) };
++        let lang_wide = if lang.is_some() { dim.tinted(Color { A: 235, ..WHITE }).measure(&lumbak_platform::keys::language_sign())?.0.max(1.0) } else { 0.0 };
  
          let nowhere = Shape { x: 0.0, y: 0.0, w: 1.0, h: 1.0, r: 0.0 };
          // On one bar only the ground is glass: these are boxes on it.
-@@ -533,7 +542,7 @@ impl Bar {
+@@ -533,7 +552,7 @@ impl Bar {
          let loud = loud::Loud::new(painter, &face, scale, px(high), edge, accent::LIVE)?;
          let asked = resume::Asked::new(painter, scale, px(high))?;
          let (title, big) = (written(px(19.0), 600, WHITE)?, written(px(30.0), 600, WHITE)?);
 -        let mut bar = Bar { chosen: Default::default(), zones: None, peek: None, gaze: None, flying: None, menu: None, start: None, ten: None, eight: None, seven: None, drops: None, screen, pill, faces, said: None, music, loud, asked, stale: false, tint: accent::now(), home, dates, quick, open: None, draft: None, notice: None, pointer: None, spots: Vec::new(), title, dim, big, apps, status, clock, widgets, button: None, page: 0, pages: 1, light, held, holds: None, flags, start_own: None, signed: None, tiles: Vec::new(), shown: Vec::new(), marks: Vec::new(), worn: Vec::new(), waits: false, folding: Default::default(), signs, tray, system: String::new(), glyph, time, face, letter, hot: None, begun: Vec::new(), look: Look::Glass, lent: false, docked: false, pressed: None, lift, player: None, afloat: None, away: away::Away::default(), pens, flat, base, boards: Default::default(), risen: Default::default(), hand: None, grips: Vec::new(), fit: Default::default(), slide, wish: 0.0, front: None, veiled: false, framed: None, plain: false, untold: false, kept: false, talk: Default::default(), lumbi: None, news, joint: joined::Joint::new(painter)?, gone: Vec::new(), guest: None };
-+        let mut bar = Bar { chosen: Default::default(), zones: None, peek: None, gaze: None, flying: None, menu: None, start: None, ten: None, eight: None, seven: None, drops: None, screen, pill, faces, said: None, music, loud, asked, stale: false, tint: accent::now(), home, dates, quick, open: None, draft: None, notice: None, pointer: None, spots: Vec::new(), title, dim, big, apps, status, clock, widgets, button: None, page: 0, pages: 1, light, held, holds: None, flags, start_own: None, tools, signed: None, tiles: Vec::new(), shown: Vec::new(), marks: Vec::new(), worn: Vec::new(), waits: false, folding: Default::default(), signs, tray, system: String::new(), glyph, time, face, letter, hot: None, begun: Vec::new(), look: Look::Glass, lent: false, docked: false, pressed: None, lift, player: None, afloat: None, away: away::Away::default(), pens, flat, base, boards: Default::default(), risen: Default::default(), hand: None, grips: Vec::new(), fit: Default::default(), slide, wish: 0.0, front: None, veiled: false, framed: None, plain: false, untold: false, kept: false, talk: Default::default(), lumbi: None, news, joint: joined::Joint::new(painter)?, gone: Vec::new(), guest: None };
++        let mut bar = Bar { chosen: Default::default(), zones: None, peek: None, gaze: None, flying: None, menu: None, start: None, ten: None, eight: None, seven: None, drops: None, screen, pill, faces, said: None, music, loud, asked, stale: false, tint: accent::now(), home, dates, quick, open: None, draft: None, notice: None, pointer: None, spots: Vec::new(), title, dim, big, apps, status, clock, widgets, button: None, page: 0, pages: 1, light, held, holds: None, flags, start_own: None, tools, signed: None, tiles: Vec::new(), shown: Vec::new(), marks: Vec::new(), worn: Vec::new(), waits: false, folding: Default::default(), signs, tray, system: String::new(), glyph, time, face, letter, hot: None, begun: Vec::new(), look: Look::Glass, lent: false, docked: false, pressed: None, lift, player: None, afloat: None, away: away::Away::default(), pens, flat, base, lang, lang_said: String::new(), lang_wide, boards: Default::default(), risen: Default::default(), hand: None, grips: Vec::new(), fit: Default::default(), slide, wish: 0.0, front: None, veiled: false, framed: None, plain: false, untold: false, kept: false, talk: Default::default(), lumbi: None, news, joint: joined::Joint::new(painter)?, gone: Vec::new(), guest: None };
          // Made where they belong but under the edge of the screen: they come up from there.
          let below = |at: Shape| bar.screen.turn(Shape { y: bar.screen.deep() + px(8.0), ..bar.screen.lay(at) });
          // (A widget with nothing to tell yet waits there already; on a flat bar, in its place.)
-@@ -582,6 +591,18 @@ impl Bar {
+@@ -556,6 +575,9 @@ impl Bar {
+         bar.status = glass(&bar.screen, status)?;
+         bar.clock = glass(&bar.screen, clock)?;
+         bar.tray.on(&bar.status, &bar.signs, px(high))?;
++        if let Some(sign) = &bar.lang {
++            bar.tray.hang(sign)?;
++        }
+         bar.joint.on(&bar.tray)?;
+         if let Some(slide) = &bar.slide {
+             bar.glasses().into_iter().try_for_each(|glass| glass.ride(slide))?;
+@@ -582,6 +604,18 @@ impl Bar {
              // (As the options the bar has until it is told the user's: `set` goes from there.)
              bar.paint_flag()?;
              bar.flags[0].visual().SetOpacity(if bar.start_in_pill() { 0.0 } else { 1.0 })?;
@@ -140,17 +174,81 @@ index ec3a383..a4bf627 100644
          }
          // (It stays on the row while its pill grows into its panel. A flat bar's goes where `tell_flat` says.)
          if is_flat {
-@@ -952,6 +973,7 @@ impl Bar {
+@@ -634,13 +668,29 @@ impl Bar {
+     /// How wide the tray's icons and the glyphs are together, with what a flat bar has between them. (All that is "wide" of a
+     /// bar is along it.)
+     fn signs_width(&self) -> f32 {
+-        self.px(self.cell()) * self.tray.wide().div_ceil(self.abreast()) as f32 + self.system_width() + self.between()
++        self.tray_width() + self.system_width() + self.lang_box() + self.between()
+     }
+ 
+     fn system_width(&self) -> f32 {
+         self.px(SIGN) * self.system.chars().count().div_ceil(self.abreast()) as f32
+     }
+ 
++    /// How wide the tray's icons are, along the bar.
++    fn tray_width(&self) -> f32 {
++        self.px(self.cell()) * self.tray.wide().div_ceil(self.abreast()) as f32
++    }
++
++    /// How wide the input-language sign is with the air around it, along the bar: none (0) where there is no sign.
++    fn lang_box(&self) -> f32 {
++        if self.lang_wide > 0.0 { self.lang_wide + self.px(LANG_AIR) } else { 0.0 }
++    }
++
++    /// The input-language sign is at `into` from the status pill's left.
++    fn over_lang(&self, into: f32) -> bool {
++        let (start, long) = (self.before_tray() + self.tray_width() + self.system_width(), self.lang_box());
++        long > 0.0 && into >= start && into < start + long
++    }
++
+     /// Where the pills belong now, each at its place in `Part` whatever their order on the screen (`order`).
+     fn shapes(&self) -> Row {
+         let row = self.in_row();
+@@ -925,7 +975,11 @@ impl Bar {
+         if words {
+             self.stage()?;
+         }
+-        self.tray.follow(&self.status, self.before_tray() - self.status_long() / 2.0, self.signs_width(), self.system_width())?;
++        self.tray.follow(&self.status, self.before_tray() - self.status_long() / 2.0, self.signs_width() - self.lang_box(), self.system_width())?;
++        if let Some(sign) = &self.lang {
++            let (x, y) = self.pair((self.system_width(), 0.0));
++            sign.place(x, y)?;
++        }
+         self.part_line()?;
+         crate::signs::placed(self.screen.input(), || self.tray_places());
+         Ok(())
+@@ -952,9 +1006,11 @@ impl Bar {
              Hit::App(n) => apps + self.tile_at(n) + self.px(SLOT) / 2.0,
              Hit::Inside(n) => half(self.folder_cell(n).unwrap_or(row[2])),
              Hit::Start => apps + self.px(PAD + SLOT * 0.5),
 +            Hit::Tools => apps + self.px(self.tools_at() + TOOLS * 0.5),
              Hit::Tray(n) => half(self.tray_cell(n)),
              Hit::Arrow => tray + self.px(CELL) / 2.0,
-             Hit::System => tray + self.signs_width() - self.system_width() / 2.0,
-@@ -1542,12 +1564,19 @@ impl Bar {
+-            Hit::System => tray + self.signs_width() - self.system_width() / 2.0,
++            Hit::System => tray + self.tray_width() + self.system_width() / 2.0,
++            Hit::Lang => tray + self.tray_width() + self.system_width() + self.lang_box() / 2.0,
+             Hit::Clock => half(clock),
+             Hit::Notes => {
+                 let (from, long) = self.day_pile();
+@@ -1432,6 +1488,7 @@ impl Bar {
+         if self.flat() {
+             return self.tell_flat();
+         }
++        self.tell_lang()?;
+         if self.stands() {
+             return self.tell_standing(text);
+         }
+@@ -1540,14 +1597,25 @@ impl Bar {
+         }
+         let along = self.along_at(x, y);
          if within(status) {
-             return Some(self.hit_tray((along - self.run(status).0, 0.0)).unwrap_or(Hit::System));
+-            return Some(self.hit_tray((along - self.run(status).0, 0.0)).unwrap_or(Hit::System));
++            let into = along - self.run(status).0;
++            if self.over_lang(into) {
++                return Some(Hit::Lang);
++            }
++            return Some(self.hit_tray((into, 0.0)).unwrap_or(Hit::System));
          }
 -        // (The pill's end is the tile's too; with no tile, the first app's.)
 -        let i = ((along - self.run(apps).0 - self.px(self.first())) / self.step()).floor();
@@ -173,7 +271,7 @@ index ec3a383..a4bf627 100644
      }
  
      /// The window's card there, among the live pictures that are out.
-@@ -1660,7 +1689,8 @@ impl Bar {
+@@ -1660,7 +1728,8 @@ impl Bar {
      }
  
      fn light_at(&self, tile: usize) -> f32 {
@@ -199,7 +297,7 @@ index 882ec0d..88ce380 100644
  /// The frame of an open app: whiter at its top left corner.
  const OPEN: Coat = Coat {
 diff --git a/app/src/bar/drawer.rs b/app/src/bar/drawer.rs
-index f52f70b..469202a 100644
+index f52f70b..3ffbbc6 100644
 --- a/app/src/bar/drawer.rs
 +++ b/app/src/bar/drawer.rs
 @@ -1,6 +1,7 @@
@@ -239,7 +337,19 @@ index f52f70b..469202a 100644
      }
  
      /// Stand in the status pill, with the system's signs.
-@@ -197,6 +202,24 @@ impl Tray {
+@@ -145,6 +150,11 @@ impl Tray {
+         self.right.on(status, high)
+     }
+ 
++    /// Keep `sign`, the input-language sign, beside the system's glyphs, at their end of the pill.
++    pub(super) fn hang(&self, sign: &Surface) -> Result<()> {
++        self.right.visual().Children()?.InsertAtTop(sign.visual())
++    }
++
+     /// What the pill shows of the tray, for when it is a panel instead.
+     pub(super) fn ends(&self) -> [&windows::UI::Composition::SpriteVisual; 2] {
+         [self.left.visual(), self.right.visual()]
+@@ -197,6 +207,24 @@ impl Tray {
          self.out as usize + self.room(false)
      }
  
@@ -264,7 +374,7 @@ index f52f70b..469202a 100644
      fn find(&self, key: &str) -> Option<Place> {
          [false, true].into_iter().find_map(|away| Some(Place { away, at: self.signs[away as usize].iter().position(|s| s.key == key)? }))
      }
-@@ -215,7 +238,7 @@ impl Tray {
+@@ -215,7 +243,7 @@ impl Tray {
  }
  
  /// How long what is let go is on its way to its place, in ms.
@@ -273,7 +383,7 @@ index f52f70b..469202a 100644
  
  /// `cells` become those of `signs` that have a slot: the ones there slide to theirs, one that comes fades in,
  /// one that goes fades out (they are given back), and only one whose picture is another is painted.
-@@ -254,6 +277,11 @@ fn sync(painter: &Painter, landing: Option<&str>, cells: &mut Vec<Cell>, signs:
+@@ -254,6 +282,11 @@ fn sync(painter: &Painter, landing: Option<&str>, cells: &mut Vec<Cell>, signs:
  }
  
  impl Bar {
@@ -285,7 +395,7 @@ index f52f70b..469202a 100644
      /// The tray's icons are these, on the bar and kept away, and `system` the glyphs after them. Paints only
      /// what changed. One just let go arrives here, wherever the lists say it is.
      pub fn sign(&mut self, painter: &Painter, tray: [Vec<Sign>; 2], system: &str) -> Result<()> {
-@@ -317,13 +345,14 @@ impl Bar {
+@@ -317,13 +350,14 @@ impl Bar {
          }
          let landing = self.tray.landing.as_ref().map(|(key, _)| &**key);
          let (taken, hole) = self.tray.gap(false);
@@ -305,7 +415,7 @@ index f52f70b..469202a 100644
          let left = self.tray.left.visual().Children()?;
          let mut gone = sync(painter, landing, &mut self.tray.cells, &self.tray.signs[0], (screen.pair((cell, across)), small), slot, |s| left.InsertAtTop(s.visual()))?;
  
-@@ -517,7 +546,7 @@ impl Bar {
+@@ -517,7 +551,7 @@ impl Bar {
  
      /// The arrow, as a round drop on the pill: the drawer comes out of it.
      fn arrow_box(&self) -> Shape {
@@ -314,7 +424,7 @@ index f52f70b..469202a 100644
          Shape { x: (x - cell / 2.0).round(), y: (y - cell / 2.0).round(), w: cell, h: cell, r: cell / 2.0 }
      }
  
-@@ -542,7 +571,7 @@ impl Bar {
+@@ -542,7 +576,7 @@ impl Bar {
              let (column, row) = (n % self.columns(), n / self.columns());
              return Some((d.x + self.edge_of() + side * (column as f32 + 0.5), d.y + self.edge_of() + side * (row as f32 + 0.5)));
          }
@@ -323,7 +433,7 @@ index f52f70b..469202a 100644
      }
  
      /// Icon `n` of all of them: those on the bar and then those kept away.
-@@ -582,10 +611,12 @@ impl Bar {
+@@ -582,10 +616,12 @@ impl Bar {
  
      /// What of the tray is that far into the status pill, along the bar and across it. None: it is past the icons.
      pub(super) fn hit_tray(&self, (along, across): (f32, f32)) -> Option<Hit> {
@@ -339,7 +449,7 @@ index f52f70b..469202a 100644
      }
  
      // ---- A press and its moves. Whoever adds another thing to drag to the bar puts it beside these three.
-@@ -657,8 +688,9 @@ impl Bar {
+@@ -657,8 +693,9 @@ impl Bar {
              Hold::Drag { from, to, hand } => (from, to, hand),
          };
          let before = self.tray.signs[to.away as usize].iter().filter(|s| s.key != held.key).nth(to.at).map(|s| s.key.clone());
@@ -350,7 +460,7 @@ index f52f70b..469202a 100644
          Some((held.key, dropped))
      }
  
-@@ -675,9 +707,9 @@ impl Bar {
+@@ -675,9 +712,9 @@ impl Bar {
          let (near, status) = (self.px(NEAR), self.shapes()[3]);
          let ((from, long), (along, deep)) = (self.run(status), self.screen.point((x, y)));
          if deep >= self.screen.lay(status).y - near && along >= from && along < from + long {
@@ -364,7 +474,7 @@ index f52f70b..469202a 100644
          let d = self.tray.at().filter(|d| x >= d.x - near && x < d.x + d.w + near && y >= d.y - near && y < d.y + d.h + near)?;
          let edge = self.edge_of();
 diff --git a/app/src/bar/flat.rs b/app/src/bar/flat.rs
-index adf586d..9e5be83 100644
+index adf586d..b1777f4 100644
 --- a/app/src/bar/flat.rs
 +++ b/app/src/bar/flat.rs
 @@ -31,8 +31,8 @@ const PRESSED_FRONT: f32 = 0.3;
@@ -446,31 +556,52 @@ index adf586d..9e5be83 100644
          if f.noted.replace(x) != x {
              self.glide(&f.notes, x, 0.0)?;
          }
-@@ -754,8 +767,33 @@ impl Bar {
+@@ -754,8 +767,54 @@ impl Bar {
  
      // ---- What it says
  
-+    /// The input-language sign (Windows 10 bar): ENG/ESP/... beside the clock. Clicking it cycles.
++    /// The input-language sign: ENG/ESP/... beside the clock. Clicking it opens Windows' language list.
 +    pub fn tell_lang(&mut self) -> Result<()> {
 +        let sign = lumbak_platform::keys::language_sign();
-+        let high = self.px(HEIGHT);
-+        let grows = {
-+            let Some(f) = &mut self.flat else { return Ok(()) };
-+            if f.lang.is_none() || sign == f.lang_said { return Ok(()); }
-+            let wide = f.word.measure(&sign)?.0.ceil();
-+            if let Some(surface) = &f.lang {
-+                surface.resize(wide.max(1.0) as u32, high as u32)?;
-+                let word = &f.word;
-+                surface.paint(|dc| {
-+                    let (w, h) = word.measure(&sign)?;
-+                    word.draw(dc, &sign, ((wide - w) / 2.0).round(), ((high - h) / 2.0).round(), f32::MAX)
-+                })?;
-+            }
-+            let grows = (wide - f.lang_wide).abs() > 0.5;
-+            f.lang_said = sign;
-+            f.lang_wide = wide;
-+            grows
-+        };
++        if self.flat.is_some() {
++            let high = self.px(HEIGHT);
++            let grows = {
++                let Some(f) = &mut self.flat else { return Ok(()) };
++                if f.lang.is_none() || sign == f.lang_said { return Ok(()); }
++                let wide = f.word.measure(&sign)?.0.ceil();
++                if let Some(surface) = &f.lang {
++                    surface.resize(wide.max(1.0) as u32, high as u32)?;
++                    let word = &f.word;
++                    surface.paint(|dc| {
++                        let (w, h) = word.measure(&sign)?;
++                        word.draw(dc, &sign, ((wide - w) / 2.0).round(), ((high - h) / 2.0).round(), f32::MAX)
++                    })?;
++                }
++                let grows = (wide - f.lang_wide).abs() > 0.5;
++                f.lang_said = sign;
++                f.lang_wide = wide;
++                grows
++            };
++            return if grows { self.lay() } else { Ok(()) };
++        }
++        let Some(surface) = &self.lang else { return Ok(()) };
++        if sign == self.lang_said {
++            return Ok(());
++        }
++        let (high, air) = (self.px(self.high()), self.px(LANG_AIR));
++        let pen = self.dim.tinted(Color { A: 235, ..WHITE });
++        let (tw, th) = pen.measure(&sign)?;
++        let wide = tw.max(1.0);
++        let room = wide + air;
++        let ((w, h), stands) = (self.pair((room, high)), self.stands());
++        if surface.size() != (w as u32, h as u32) {
++            surface.resize(w as u32, h as u32)?;
++        }
++        let (x, y) = if stands { (((high - tw) / 2.0).round(), ((room - th) / 2.0).round()) } else { (((room - tw) / 2.0).round(), ((high - th) / 2.0).round()) };
++        surface.paint(|dc| pen.draw(dc, &sign, x.max(0.0), y.max(0.0), f32::MAX))?;
++        let grows = (wide - self.lang_wide).abs() > 0.5;
++        self.lang_said = sign;
++        self.lang_wide = wide;
 +        if grows { self.lay() } else { Ok(()) }
 +    }
 +
@@ -480,6 +611,19 @@ index adf586d..9e5be83 100644
          let now = clock(self.chosen.clock_seconds);
          if self.stands() {
              return self.tell_flat_standing(now);
+diff --git a/app/src/bar/joined.rs b/app/src/bar/joined.rs
+index c95354b..a031367 100644
+--- a/app/src/bar/joined.rs
++++ b/app/src/bar/joined.rs
+@@ -319,7 +319,7 @@ impl Bar {
+         if !self.joined() {
+             return Ok(());
+         }
+-        let ((x, y), (w, h)) = (self.pair((self.system_width() + self.px(LINE_AT), ((self.px(self.high()) - self.px(LINE.1)) / 2.0).round())), self.pair((self.px(LINE.0).max(1.0), self.px(LINE.1))));
++        let ((x, y), (w, h)) = (self.pair((self.system_width() + self.lang_box() + self.px(LINE_AT), ((self.px(self.high()) - self.px(LINE.1)) / 2.0).round())), self.pair((self.px(LINE.0).max(1.0), self.px(LINE.1))));
+         let at = Shape { x, y, w, h, r: 0.0 };
+         if self.joint.line.to() == at { Ok(()) } else { self.joint.line.put(at) }
+     }
 diff --git a/app/src/bar/load.rs b/app/src/bar/load.rs
 index c88d84a..9bffeb2 100644
 --- a/app/src/bar/load.rs
@@ -998,7 +1142,7 @@ index 8499e7c..b8dfd4f 100644
          n += 1;
      };
 diff --git a/app/src/main.rs b/app/src/main.rs
-index 5bea6ae..5e469cf 100644
+index 5bea6ae..a6f067e 100644
 --- a/app/src/main.rs
 +++ b/app/src/main.rs
 @@ -969,7 +969,11 @@ fn volume(to: f32) {
@@ -1030,7 +1174,15 @@ index 5bea6ae..5e469cf 100644
                          _ => (String::new(), None),
                      };
                      let Some((_, on)) = to.filter(|_| !words.is_empty()) else {
-@@ -3553,6 +3559,10 @@ fn run() -> Result<()> {
+@@ -3136,6 +3142,7 @@ fn run() -> Result<()> {
+                     bar.check();
+                     bar.screen.keep_over();
+                     bar.show(&painter, &mut icons, apps.on(i), apps.front)?;
++                    bar.tell_lang()?; // (the keyboard in front may be another's)
+                     // What is over an icon whose app is no more, or whose windows are others, goes.
+                     if let Some((at @ (Hit::App(_) | Hit::Inside(_)), windows)) = bar.peeked() {
+                         let now = apps.under(bar, i, at).map(|b| &b.windows[..]);
+@@ -3553,6 +3560,10 @@ fn run() -> Result<()> {
                          (Act::Close, Some(b)) => b.windows.iter().for_each(|w| wins::close_window(w.hwnd)),
                          (Act::End, Some(b)) => wins::end_task(&b.windows.iter().map(|w| w.hwnd).collect::<Vec<_>>()),
                          (Act::Tasks, _) => wins::launch("taskmgr.exe"),
@@ -1041,7 +1193,7 @@ index 5bea6ae..5e469cf 100644
                          (Act::Icon, Some(b)) => {
                              Sheet::open(&mut sheet, &engine, &painter, &chosen, bars[i].screen.rect, Sheet::ICONS)?;
                              if let Some(open) = &mut sheet {
-@@ -3688,7 +3698,7 @@ fn run() -> Result<()> {
+@@ -3688,7 +3699,7 @@ fn run() -> Result<()> {
                              Some(Hit::Peek(_)) => bars[i].peeked().map(|p| (p.0, true)),
                              _ if bars[i].opened() == Some(Panel::Folder) && !matches!(hit, Some(Hit::Inside(_))) => None,
                              Some(at @ (Hit::App(_) | Hit::Inside(_))) => apps.under(&bars[i], i, at).map(|b| (at, !b.windows.is_empty() && !folders::is(&b.app))),
@@ -1050,7 +1202,7 @@ index 5bea6ae..5e469cf 100644
                              _ => None,
                          };
                          ask(&mut wanted, &mut waiting, shown(&bars), h, on);
-@@ -4049,6 +4059,37 @@ fn run() -> Result<()> {
+@@ -4049,6 +4060,37 @@ fn run() -> Result<()> {
                                  clicks.dismiss();
                                  continue;
                              }
@@ -1088,7 +1240,7 @@ index 5bea6ae..5e469cf 100644
                              // The tray's arrow, and what is in its drawer, which stays for a second click.
                              Some(Hit::Arrow) => {
                                  signs::open(&mut bars, i, &engine, &painter, &mut opened)?;
-@@ -4461,7 +4502,7 @@ fn run() -> Result<()> {
+@@ -4461,7 +4503,7 @@ fn run() -> Result<()> {
                              Some(Hit::Start) => flyouts::start(),
                              Some(Hit::Desktop) if trial => eprintln!("would open: the desktop"),
                              Some(Hit::Desktop) => flyouts::desktop(),
